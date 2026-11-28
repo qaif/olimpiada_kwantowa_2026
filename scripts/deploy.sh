@@ -4,6 +4,15 @@
 # Użycie (z katalogu repo, Git Bash/Linux):
 #   scripts/deploy.sh root@olimpiadakwantowa.pl            # pełne wdrożenie / aktualizacja
 #   SSH_KEY=~/.ssh/olimpiada_deploy scripts/deploy.sh root@169.58.242.197
+#   scripts/deploy.sh eouser@124.197.41.207            # zwykłe konto z sudo BEZ hasła (bez logowania roota)
+#
+# Konto inne niż root (OPS-SUDO, docs/OPERACJE.md § 4.4): gdy część celu przed `@` nie jest `root`
+# (albo przy DEPLOY_SUDO=1 – np. dla aliasu z ~/.ssh/config bez `użytkownik@`), KAŻDE polecenie
+# zdalne idzie jako `sudo -n -H -- bash -c '<to samo polecenie>'` (scripts/lib/remote.sh), a krok 0
+# sprawdza `sudo -n true` i bez NOPASSWD kończy wdrożenie, zanim cokolwiek się zmieni. Skrypty po
+# stronie serwera (rollback.sh, smoke.sh, proxy_config.sh, cron kopii w /etc/cron.d) działają więc
+# jako root, jak dotąd. DEPLOY_SUDO=0 wyłącza sudo. Dla `root@…` polecenia ssh są bajt w bajt te same,
+# co przed tą zmianą (scripts/tests/deploy_sudo_test.sh).
 #
 # Wymagane zmienne przy PIERWSZYM wdrożeniu (tworzą .env na serwerze; potem .env nie jest nadpisywany):
 #   SITE_DOMAIN            np. olimpiadakwantowa.pl
@@ -135,6 +144,11 @@ case "$SSH_HOST_KEY_CHECKING" in
   *) echo "deploy: SSH_STRICT_HOST_KEY_CHECKING=„$SSH_HOST_KEY_CHECKING” – dozwolone wyłącznie yes albo accept-new" >&2; exit 2 ;;
 esac
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking="$SSH_HOST_KEY_CHECKING" "$TARGET")
+# Każde polecenie zdalne przez `remote` (scripts/lib/remote.sh): dla root@ – te same argumenty ssh co
+# dotąd, dla innego konta (albo DEPLOY_SUDO=1) – owinięte w `sudo -n -H -- bash -c '…'`.
+# shellcheck source=lib/remote.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/remote.sh"
+remote_sudo_init || exit 2
 APP_VERSION="${APP_VERSION:-$(git describe --tags --always)}"
 DEPLOY_SMOKE="${DEPLOY_SMOKE:-1}"
 case "$DEPLOY_SMOKE" in
@@ -168,11 +182,11 @@ maintenance_exit() {
   local rc=$?
   if [ "$rc" -ne 0 ] && [ "$NEW_STARTED" = "1" ]; then
     printf '\n!!! Wdrożenie przerwane (kod %s) PO starcie nowych kontenerów, przed kontrolą dymną.\n' "$rc" >&2
-    printf '!!! Kontrola:  ssh %s "cd %s && bash scripts/smoke.sh --server ."\n' "$TARGET" "$REMOTE_DIR" >&2
-    printf '!!! Wycofanie: ssh %s "cd %s && bash scripts/rollback.sh run"   (docs/OPERACJE.md § 48)\n' "$TARGET" "$REMOTE_DIR" >&2
+    printf '!!! Kontrola:  ssh %s "cd %s && %sbash scripts/smoke.sh --server ."\n' "$TARGET" "$REMOTE_DIR" "$RSUDO" >&2
+    printf '!!! Wycofanie: ssh %s "cd %s && %sbash scripts/rollback.sh run"   (docs/OPERACJE.md § 48)\n' "$TARGET" "$REMOTE_DIR" "$RSUDO" >&2
   fi
   if [ "$rc" -ne 0 ] && [ "$MAINT_MAYBE_ON" = "2" ]; then
-    if "${SSH[@]}" "test -f '$REMOTE_DIR/maintenance/on'" 2>/dev/null; then
+    if remote "test -f '$REMOTE_DIR/maintenance/on'" 2>/dev/null; then
       MAINT_MAYBE_ON=1
     else
       printf '
@@ -183,16 +197,20 @@ Strona „Prace techniczne” nie została włączona (brak flagi %s/maintenance
   if [ "$rc" -ne 0 ] && [ "$MAINT_MAYBE_ON" = "1" ]; then
     printf '\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n' >&2
     printf '!!! Wdrożenie przerwane (kod %s), a strona „PRACE TECHNICZNE” jest (najpewniej) WŁĄCZONA.\n' "$rc" >&2
-    printf '!!! Stan:      ssh %s "cd %s && scripts/maintenance.sh status"\n' "$TARGET" "$REMOTE_DIR" >&2
+    printf '!!! Stan:      ssh %s "cd %s && %sscripts/maintenance.sh status"\n' "$TARGET" "$REMOTE_DIR" "$RSUDO" >&2
     printf '!!! Wyłącz po sprawdzeniu serwisu z przepustką (X-Maintenance-Bypass):\n' >&2
-    printf '!!!            ssh %s "cd %s && scripts/maintenance.sh off"\n' "$TARGET" "$REMOTE_DIR" >&2
+    printf '!!!            ssh %s "cd %s && %sscripts/maintenance.sh off"\n' "$TARGET" "$REMOTE_DIR" "$RSUDO" >&2
     printf '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n' >&2
   fi
 }
 trap maintenance_exit EXIT
 
+# Krok 0 (tylko konto z sudo): `sudo -n true` – bez NOPASSWD koniec tu, przed jakąkolwiek zmianą.
+# Dla root@ nic nie robi i nic nie wypisuje.
+remote_sudo_check
+
 log "1/8 Docker na serwerze"
-"${SSH[@]}" bash -s <<'REMOTE'
+remote bash -s <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v docker >/dev/null 2>&1; then
@@ -224,7 +242,7 @@ log "2/8 Kod: git archive HEAD -> $REMOTE_DIR"
 # shellcheck disable=SC2016
 # Sesja blokady kończy się WYŁĄCZNIE zamknięciem wejścia (także po nieudanym flock – `zajete`
 # i czekanie), więc tablica PROXY_LOCK nie znika, zanim odczytamy odpowiedź.
-coproc PROXY_LOCK { "${SSH[@]}" "mkdir -p '$REMOTE_DIR/caddy' && if command -v flock >/dev/null 2>&1; then flock -w 120 '$REMOTE_DIR/caddy/.lock' sh -c 'echo zablokowane; exec cat >/dev/null' || { echo zajete; exec cat >/dev/null; }; else echo bez-flock; exec cat >/dev/null; fi" 2>&1; }
+coproc PROXY_LOCK { remote "mkdir -p '$REMOTE_DIR/caddy' && if command -v flock >/dev/null 2>&1; then flock -w 120 '$REMOTE_DIR/caddy/.lock' sh -c 'echo zablokowane; exec cat >/dev/null' || { echo zajete; exec cat >/dev/null; }; else echo bez-flock; exec cat >/dev/null; fi" 2>&1; }
 LOCK_STATE=""
 IFS= read -r -t 150 LOCK_STATE <&"${PROXY_LOCK[0]:-}" || true
 case "$LOCK_STATE" in
@@ -250,19 +268,19 @@ esac
 # (montowanie nieistniejącego pliku, Docker tworzy w jego miejscu pusty katalog).
 # `mail-dns*.txt` (rekordy DKIM z scripts/mail_add_domain.sh – jedyny zapis opublikowanych wartości,
 # OPERACJE § 49.8) – z tego samego powodu.
-"${SSH[@]}" "mkdir -p '$REMOTE_DIR' && find '$REMOTE_DIR' -mindepth 1 -maxdepth 1 ! -name .env ! -name 'e2e' ! -name maintenance ! -name secrets ! -name caddy ! -name jitsi ! -name deploy-state ! -name livekit ! -name 'mail-dns*.txt' -exec rm -rf {} +"
-git archive --format=tar HEAD | "${SSH[@]}" "tar -x -C '$REMOTE_DIR'"
+remote "mkdir -p '$REMOTE_DIR' && find '$REMOTE_DIR' -mindepth 1 -maxdepth 1 ! -name .env ! -name 'e2e' ! -name maintenance ! -name secrets ! -name caddy ! -name jitsi ! -name deploy-state ! -name livekit ! -name 'mail-dns*.txt' -exec rm -rf {} +"
+git archive --format=tar HEAD | remote "tar -x -C '$REMOTE_DIR'"
 
 log "2a/8 Migawka do wycofania: obrazy działających kontenerów i zastosowane migracje"
 # Teraz, a nie później: .env ma jeszcze APP_VERSION sprzed wdrożenia (krok 3/8 go zmienia), obraz
 # poprzedniej wersji jeszcze działa (budowanie w 4/8 może mu odebrać tag), a migracje nowej wersji
 # jeszcze nie ruszyły (entrypoint web w 4b). Skrypt jest już z NOWEGO kodu (krok 2/8). Nieudana
 # migawka nie zatrzymuje wdrożenia – wyłącza tylko wycofanie automatyczne w kroku 5b/8.
-"${SSH[@]}" "cd '$REMOTE_DIR' && bash scripts/rollback.sh snapshot </dev/null" \
+remote "cd '$REMOTE_DIR' && bash scripts/rollback.sh snapshot </dev/null" \
   || echo "UWAGA: migawka nieudana – wycofanie automatyczne w tym wdrożeniu niemożliwe (wdrożenie idzie dalej)"
 
 log "3/8 .env (tworzony tylko przy pierwszym wdrożeniu)"
-"${SSH[@]}" env SITE_DOMAIN="${SITE_DOMAIN:-}" ACME_EMAIL="${ACME_EMAIL:-}" S3_PUBLIC_ADDRESS="${S3_PUBLIC_ADDRESS:-}" APP_VERSION="$APP_VERSION" REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+remote env SITE_DOMAIN="${SITE_DOMAIN:-}" ACME_EMAIL="${ACME_EMAIL:-}" S3_PUBLIC_ADDRESS="${S3_PUBLIC_ADDRESS:-}" APP_VERSION="$APP_VERSION" REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 gen() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
@@ -346,7 +364,7 @@ printf -v REMOTE_ENV '%q ' \
 # jest znak w znak takie, jak przed DJ-01.
 [ -n "${DJCMS_ENABLE:-}" ] && printf -v REMOTE_ENV '%s%q ' "$REMOTE_ENV" "DJCMS_ENABLE=$DJCMS_ENABLE"
 [ -n "${DJCMS_IMAGE:-}" ] && printf -v REMOTE_ENV '%s%q ' "$REMOTE_ENV" "DJCMS_IMAGE=$DJCMS_IMAGE"
-"${SSH[@]}" "env $REMOTE_ENV bash -s" <<'REMOTE'
+remote "env $REMOTE_ENV bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 # PostgreSQL 16 -> 18: docker-compose.yml stawia domyślnie 18 na NOWYM wolumenie `pg18_data`.
@@ -733,12 +751,12 @@ REMOTE
 # jest znak w znak takie jak przed DJ-01 (scripts/tests/deploy_djcms_test.sh).
 # Przypisanie, a nie `case "$(…)"`: nieudane ssh zatrzymuje wtedy wdrożenie (set -e), zamiast
 # po cichu dać „wyłączone” na serwerze, na którym dj. działa.
-DJCMS_FLAG="$("${SSH[@]}" "sed -n 's/^DJCMS_ENABLED=//p' '$REMOTE_DIR/.env' | tail -n 1" | tr -d '\r\042\047[:space:]' | tr '[:upper:]' '[:lower:]')"
+DJCMS_FLAG="$(remote "sed -n 's/^DJCMS_ENABLED=//p' '$REMOTE_DIR/.env' | tail -n 1" | tr -d '\r\042\047[:space:]' | tr '[:upper:]' '[:lower:]')"
 DJCMS_ON=0
 case "$DJCMS_FLAG" in 1|true|yes|on) DJCMS_ON=1 ;; esac
 # To samo dla edytora webTEX: profil `latex` w COMPOSE_PROFILES (krok 4/8 zbudował już jego obraz).
 # Od niego zależy start w 4b i porządki obrazów; bez profilu polecenia są takie jak przed tą zmianą.
-LATEX_PROFILES="$("${SSH[@]}" "sed -n 's/^COMPOSE_PROFILES=//p' '$REMOTE_DIR/.env' | tail -n 1" | tr -d '\r\042\047[:space:]')"
+LATEX_PROFILES="$(remote "sed -n 's/^COMPOSE_PROFILES=//p' '$REMOTE_DIR/.env' | tail -n 1" | tr -d '\r\042\047[:space:]')"
 LATEX_ON=0
 case ",$LATEX_PROFILES," in *,latex,*) LATEX_ON=1 ;; esac
 
@@ -747,7 +765,7 @@ log "4a/8 Kopia bazy przed migracjami (pg_dump -Fc)"
 # co przy pomyłce w migracji jest różnicą między dziesięcioma minutami a wieczorem. Kopia jest
 # **warunkiem** wdrożenia (`set -e` + sprawdzenie rozmiaru): niepowodzenie zatrzymuje skrypt,
 # zanim entrypoint `web` wykona `migrate` (docs/UNIWERSALNY-ETAP-1.md § 0.2).
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" APP_VERSION="$APP_VERSION" BACKUP_DIR="${BACKUP_DIR:-/opt/olimpiada-backups}" MAINTENANCE="$MAINTENANCE" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" APP_VERSION="$APP_VERSION" BACKUP_DIR="${BACKUP_DIR:-/opt/olimpiada-backups}" MAINTENANCE="$MAINTENANCE" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 PG_USER="$(grep -E '^POSTGRES_USER=' .env | cut -d= -f2-)"
@@ -802,7 +820,7 @@ if [ "$DJCMS_ON" = "1" ]; then
   # dziesięciu plików; osobny prefiks, więc limity obu zestawów się nie mieszają. Przy
   # --maintenance djcms stoi od kroku 4/8, więc kopia odpowiada stanowi sprzed wdrożenia.
   log "4a/8 dj.: kopia bazy olimpiada_djcms przed migracjami"
-  "${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" APP_VERSION="$APP_VERSION" BACKUP_DIR="${BACKUP_DIR:-/opt/olimpiada-backups}" bash -s <<'REMOTE'
+  remote env REMOTE_DIR="$REMOTE_DIR" APP_VERSION="$APP_VERSION" BACKUP_DIR="${BACKUP_DIR:-/opt/olimpiada-backups}" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 PG_USER="$(grep -E '^POSTGRES_USER=' .env | cut -d= -f2-)"
@@ -840,7 +858,7 @@ NEW_STARTED=1
 # strona prac technicznych) są wtedy pomijane, a 5b/8 idzie prosto do kontroli i `rollback.sh auto`
 # (który wycofa wyłącznie wtedy, gdy nie przybyły migracje) – niezależnie od DEPLOY_SMOKE.
 UP_RC=0
-"${SSH[@]}" "cd '$REMOTE_DIR' && docker compose up -d --remove-orphans db redis minio minio-init clamav mail web worker beat proxy$DJCMS_SVC$LATEX_SVC" || UP_RC=$?
+remote "cd '$REMOTE_DIR' && docker compose up -d --remove-orphans db redis minio minio-init clamav mail web worker beat proxy$DJCMS_SVC$LATEX_SVC" || UP_RC=$?
 if [ "$UP_RC" -ne 0 ]; then
   printf '\n!!! docker compose up -d zakończył się kodem %s (zwykle: nowy web nie staje się healthy –\n' "$UP_RC" >&2
   printf '!!! docker compose logs web). Pomijam kroki 4c–5a; kontrola dymna i decyzja o wycofaniu (5b/8).\n' >&2
@@ -857,7 +875,7 @@ log "4c/8 Konfiguracja proxy: caddy reload"
 # więc ta sprawdza serwis już przez nową konfigurację; błąd zostawia stronę włączoną (pułapka EXIT).
 # Nowa konfiguracja odrzucona przez reload albo niewstające po odtworzeniu proxy: caddy/Caddyfile
 # wraca do poprzedniej treści (caddy/Caddyfile.prev), proxy działa na niej, wdrożenie – kod 1.
-"${SSH[@]}" "cd '$REMOTE_DIR' && OLIMPIADA_PROXY_LOCK=held bash scripts/proxy_config.sh apply </dev/null"
+remote "cd '$REMOTE_DIR' && OLIMPIADA_PROXY_LOCK=held bash scripts/proxy_config.sh apply </dev/null"
 
 log "5/8 Oczekiwanie na healthy"
 # Przy DJCMS_ENABLED=1 warunek dostaje trzeci człon (djcms=healthy); bez niego tekst skryptu jest
@@ -865,7 +883,7 @@ log "5/8 Oczekiwanie na healthy"
 DJCMS_WAIT=""
 # shellcheck disable=SC2016
 [ "$DJCMS_ON" = "1" ] && DJCMS_WAIT=' && echo "$s" | grep -q '\''djcms=healthy'\'''
-"${SSH[@]}" bash -s <<REMOTE
+remote bash -s <<REMOTE
 set -euo pipefail
 cd '$REMOTE_DIR'
 for i in \$(seq 1 60); do
@@ -879,7 +897,7 @@ REMOTE
 # WEBTEX_WAIT_TRIES – liczba prób, test skraca ją do jednej).
 if [ "$LATEX_ON" = "1" ]; then
   WEBTEX_WAIT_TRIES="${WEBTEX_WAIT_TRIES:-18}"
-  "${SSH[@]}" "cd '$REMOTE_DIR' && for i in \$(seq 1 $WEBTEX_WAIT_TRIES); do docker compose ps --format '{{.Service}}={{.Health}}' webtex | grep -qx 'webtex=healthy' && { echo 'webtex: healthy'; exit 0; }; sleep 5; done; echo 'UWAGA: webtex nie jest healthy po $((WEBTEX_WAIT_TRIES * 5)) s – edytor LaTeX może nie działać (docker compose logs webtex)'" || true
+  remote "cd '$REMOTE_DIR' && for i in \$(seq 1 $WEBTEX_WAIT_TRIES); do docker compose ps --format '{{.Service}}={{.Health}}' webtex | grep -qx 'webtex=healthy' && { echo 'webtex: healthy'; exit 0; }; sleep 5; done; echo 'UWAGA: webtex nie jest healthy po $((WEBTEX_WAIT_TRIES * 5)) s – edytor LaTeX może nie działać (docker compose logs webtex)'" || true
 fi
 
 if [ "$MAINTENANCE" = "1" ]; then
@@ -887,7 +905,7 @@ if [ "$MAINTENANCE" = "1" ]; then
   # Strona schodzi dopiero, gdy web jest healthy, a /healthz/ PRZEZ PROXY (z przepustką, bo strona
   # wciąż wisi) odpowiada 200 – czyli wtedy, gdy uczestnik po jej zdjęciu zobaczy działający serwis.
   # Niepowodzenie zostawia stronę włączoną (komunikat pułapki EXIT).
-  "${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+  remote env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 # Do zmiennej, nie `| grep -q` (SIGPIPE pod pipefail – komentarz w kroku 4/8).
@@ -918,7 +936,7 @@ log "5b/8 Bufor całych stron gościa: page_cache_clear"
 # i skryptów), więc bufor wszystkich konkursów gaśnie TERAZ, przed kontrolą dymną. Niepowodzenie nie
 # zatrzymuje wdrożenia: klucz bufora i tak zawiera wydanie (APP_VERSION, OPS-04), więc HTML
 # poprzedniej wersji nie trafi do nikogo – to jest tylko sprzątanie zawczasu.
-"${SSH[@]}" "cd '$REMOTE_DIR' && docker compose exec -T web python manage.py page_cache_clear </dev/null" \
+remote "cd '$REMOTE_DIR' && docker compose exec -T web python manage.py page_cache_clear </dev/null" \
   || echo "UWAGA: page_cache_clear nieudane – bufor stron wygaśnie sam (klucz zawiera wydanie)"
 
 if [ "$DEPLOY_SMOKE" = "0" ] && [ "$UP_RC" = 0 ]; then
@@ -932,7 +950,7 @@ else
   # --maintenance strona jest już wyłączona; przepustkę i tak dostaje (gdyby wisiała z innego powodu).
   # Przed seedami (krok 6): wersja, która nie przechodzi kontroli, nie pisze już niczego do bazy.
   SMOKE_RC=0
-  "${SSH[@]}" "cd '$REMOTE_DIR' && mkdir -p deploy-state && bash scripts/smoke.sh --server '$REMOTE_DIR' --expect-version $(printf '%q' "$APP_VERSION") --report deploy-state/last-smoke.txt </dev/null" || SMOKE_RC=$?
+  remote "cd '$REMOTE_DIR' && mkdir -p deploy-state && bash scripts/smoke.sh --server '$REMOTE_DIR' --expect-version $(printf '%q' "$APP_VERSION") --report deploy-state/last-smoke.txt </dev/null" || SMOKE_RC=$?
   # Nieudany start usług (4b) jest porażką także wtedy, gdy kontrola przypadkiem przeszła (np. stary
   # kontener web jeszcze odpowiada) – i nie podlega furtce DEPLOY_SMOKE=warn.
   RB_REASON=""
@@ -942,10 +960,10 @@ else
   fi
   if [ "$SMOKE_RC" -ne 0 ] && [ "$DEPLOY_SMOKE" = "warn" ] && [ "$UP_RC" = 0 ]; then
     printf '\n!!! Kontrola dymna wersji %s NIE przeszła (kod %s) – DEPLOY_SMOKE=warn: bez wycofania, wdrożenie idzie dalej.\n' "$APP_VERSION" "$SMOKE_RC" >&2
-    printf '!!! Wycofanie ręczne: ssh %s "cd %s && bash scripts/rollback.sh run"\n' "$TARGET" "$REMOTE_DIR" >&2
+    printf '!!! Wycofanie ręczne: ssh %s "cd %s && %sbash scripts/rollback.sh run"\n' "$TARGET" "$REMOTE_DIR" "$RSUDO" >&2
   elif [ "$SMOKE_RC" -ne 0 ]; then
     RB_RC=0
-    "${SSH[@]}" "cd '$REMOTE_DIR' && OLIMPIADA_PROXY_LOCK=held bash scripts/rollback.sh auto --failed-version $(printf '%q' "$APP_VERSION")${RB_REASON:+ --reason $(printf '%q' "$RB_REASON")} </dev/null" || RB_RC=$?
+    remote "cd '$REMOTE_DIR' && OLIMPIADA_PROXY_LOCK=held bash scripts/rollback.sh auto --failed-version $(printf '%q' "$APP_VERSION")${RB_REASON:+ --reason $(printf '%q' "$RB_REASON")} </dev/null" || RB_RC=$?
     NEW_STARTED=2
     case "$RB_RC" in
       10) printf '\nWdrożenie %s NIEUDANE i WYCOFANE do poprzednich obrazów (kontrola po wycofaniu przeszła).\n' "$APP_VERSION" >&2 ;;
@@ -957,7 +975,7 @@ else
   fi
   # Zapis „ta wersja działa” – źródło PREV_GIT_COMMIT dla migawki następnego wdrożenia.
   GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || true)"
-  "${SSH[@]}" "cd '$REMOTE_DIR' && bash scripts/rollback.sh record-success --git-commit $(printf '%q' "$GIT_COMMIT") </dev/null" \
+  remote "cd '$REMOTE_DIR' && bash scripts/rollback.sh record-success --git-commit $(printf '%q' "$GIT_COMMIT") </dev/null" \
     || echo "UWAGA: nie zapisano deploy-state/deployed.env (wycofanie działa i bez tego)"
   NEW_STARTED=2
 fi
@@ -1017,12 +1035,12 @@ if [ -n "$COORDINATOR_EMAIL" ] && [ -n "$COORDINATOR_PASSWORD" ]; then
 fi
 docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
 REMOTE
-} | "${SSH[@]}" env MAKE_EDITION_CURRENT="${MAKE_EDITION_CURRENT:-0}" SYNC_STAGE_DATES="${SYNC_STAGE_DATES:-0}" RUN_CONTENT_SEEDS="${RUN_CONTENT_SEEDS:-auto}" REMOTE_DIR="$REMOTE_DIR" bash -s
+} | remote env MAKE_EDITION_CURRENT="${MAKE_EDITION_CURRENT:-0}" SYNC_STAGE_DATES="${SYNC_STAGE_DATES:-0}" RUN_CONTENT_SEEDS="${RUN_CONTENT_SEEDS:-auto}" REMOTE_DIR="$REMOTE_DIR" bash -s
 
 log "6a/8 Nowy konkurs (tylko przy NEW_COMPETITION_SLUG)"
 # Krok opcjonalny i domyślnie pusty. Bez NEW_COMPETITION_SLUG nie wykonuje ani jednego polecenia
 # w kontenerze – wdrożenie Olimpiady Kwantowej wygląda dokładnie tak, jak wyglądało.
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" \
+remote env REMOTE_DIR="$REMOTE_DIR" \
   NEW_COMPETITION_SLUG="${NEW_COMPETITION_SLUG:-}" \
   NEW_COMPETITION_NAME="${NEW_COMPETITION_NAME:-}" \
   NEW_COMPETITION_DOMAIN="${NEW_COMPETITION_DOMAIN:-}" \
@@ -1055,7 +1073,7 @@ REMOTE
 log "7/8 DNS dla poczty (SPF / DKIM / DMARC / PTR)"
 # Klucz DKIM powstaje przy pierwszym starcie usługi `mail` i leży na wolumenie `mail_dkim`,
 # więc te rekordy są stałe – dopóki wolumen istnieje, kolejne wdrożenia ich nie zmieniają.
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" DMARC_RUA="${DMARC_RUA:-contact@qaif.org}" MAIL_PUBLIC_IP="${MAIL_PUBLIC_IP:-}" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" DMARC_RUA="${DMARC_RUA:-contact@qaif.org}" MAIL_PUBLIC_IP="${MAIL_PUBLIC_IP:-}" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 DOMAIN="$(grep -E '^SITE_DOMAIN=' .env | cut -d= -f2-)"
@@ -1147,7 +1165,7 @@ log "8/8 Kopie zapasowe: hasło, katalog i cron"
 # nie działa – a to jest najczęstszy dzień, w którym się jej szuka. Poza tym skrypt woła
 # `docker compose exec` i `docker run`, czyli potrzebuje dostępu do demona Dockera, którego
 # kontener aplikacji świadomie nie ma.
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 export DEBIAN_FRONTEND=noninteractive
@@ -1243,28 +1261,28 @@ log "Porządki: stare obrazy"
 # Tag `olimpiada/web:previous` (migawka z kroku 2a/8, scripts/rollback.sh) nie wchodzi do rachunku i nie
 # jest kasowany: to on, a nie tag wersji, trzyma obraz, do którego wraca `rollback.sh run` – także
 # wtedy, gdy wdrożenie tej samej wersji przebudowało jej tag.
-"${SSH[@]}" "docker images --filter=reference='olimpiada/web' --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | grep -v '|olimpiada/web:previous\$' | sort -r | tail -n +3 | cut -d'|' -f2 | xargs -r docker rmi" || true
+remote "docker images --filter=reference='olimpiada/web' --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | grep -v '|olimpiada/web:previous\$' | sort -r | tail -n +3 | cut -d'|' -f2 | xargs -r docker rmi" || true
 # Obraz webTEX dostaje tag wersji przy każdym wdrożeniu z profilem `latex` – te same dwa ostatnie
 # zostają (bieżący i poprzedni). Warstwa TeX Live jest wspólna, kasowane są tylko warstwy edytora.
 if [ "$LATEX_ON" = "1" ]; then
-  "${SSH[@]}" "docker images --filter=reference='olimpiada/webtex' --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | sort -r | tail -n +3 | cut -d'|' -f2 | xargs -r docker rmi" || true
+  remote "docker images --filter=reference='olimpiada/webtex' --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | sort -r | tail -n +3 | cut -d'|' -f2 | xargs -r docker rmi" || true
 fi
 # Dangling (warstwy budowania bez tagu – etap `builder` obrazu wielostopniowego, buildy przerwane
 # w połowie): bezpieczne do skasowania zawsze, bo z definicji nic ich nie referencuje.
-"${SSH[@]}" "docker image prune -f"
+remote "docker image prune -f"
 
 log "Kontrola domen konkursów"
 # Ostrzeżenie, a nie bramka: rozjazd między domenami konkursów a ALLOWED_HOSTS / CSRF /
 # EXTRA_DOMAINS nie psuje konkursów, które już działają, więc nie ma powodu zatrzymywać wdrożenia
 # — ale jest jedyny moment, w którym ktoś na to patrzy, i jest nim ten log. `|| true`, bo
 # niedostępny kontener `web` (np. tuż po restarcie) nie może być powodem czerwonego wdrożenia.
-"${SSH[@]}" "cd '$REMOTE_DIR' && docker compose exec -T web python manage.py check_domains --all </dev/null" || true
+remote "cd '$REMOTE_DIR' && docker compose exec -T web python manage.py check_domains --all </dev/null" || true
 
 # Podpowiedź wyłącznie przy włączonym przełączniku – przy wyłączonym ten krok nie wypisuje ani
 # jednej linijki, więc log wdrożenia Olimpiady Kwantowej wygląda tak, jak wyglądał. Jedyna rzecz,
 # której subdomeny wymagają poza `.env`, jest w DNS-ie, a DNS jest jedynym elementem wdrożenia,
 # do którego skrypt nie ma dostępu i którego nikt nie zauważy, dopóki nie zabraknie certyfikatu.
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 FLAG="$(sed -n 's/^PLATFORM_SUBDOMAINS=//p' .env | tail -n 1 | tr -d '\r\042\047' | tr '[:upper:]' '[:lower:]')"
@@ -1397,7 +1415,7 @@ case "$PRIMARY" in
     ;;
 esac
 REMOTE
-  } | "${SSH[@]}" bash -s
+  } | remote bash -s
 fi
 
 log "Monitoring błędów i dostępności (OPS-02, docs/OPERACJE.md § 44)"
@@ -1406,7 +1424,7 @@ log "Monitoring błędów i dostępności (OPS-02, docs/OPERACJE.md § 44)"
 # 1. ERRORS_PROXY=1, a GlitchTip nie ma ani jednego konta: pierwszy, kto wejdzie na errors.<domena>,
 #    założy sobie konto (GlitchTip wyłącza samorejestrację dopiero po pierwszym użytkowniku).
 # 2. `uptime` chodzi na obrazie aplikacji – krok 4b go nie dotyka, więc tu wstaje na nowym obrazie.
-"${SSH[@]}" "cd '$REMOTE_DIR' && bash -s" <<'REMOTE' || true
+remote "cd '$REMOTE_DIR' && bash -s" <<'REMOTE' || true
 errors_proxy="$(sed -n 's/^ERRORS_PROXY=//p' .env 2>/dev/null | tail -n 1 | tr -d '\r\042\047' | tr '[:upper:]' '[:lower:]')"
 gt_running="$(docker compose --profile monitoring ps -q --status running glitchtip 2>/dev/null)"
 case "$errors_proxy" in

@@ -96,6 +96,7 @@ musi mieć wiersz z poprawną wartością domyślną, a każda flaga z tabeli �
 | Blok proxy `errors.<domena>` dla GlitchTipa | `ERRORS_PROXY` | `.env` | wył. | § 44.2 | wył. (GlitchTip nie uruchomiony) |
 | Błędy JavaScriptu do GlitchTipa | `SENTRY_BROWSER` | `.env` | wył. | § 44.6 | wył. |
 | Kontrola dymna po wdrożeniu | `DEPLOY_SMOKE` | zmienna `scripts/deploy.sh` | `1` (kontrola + wycofanie) | § 48.1 | — |
+| Wdrożenie przez konto z sudo (bez logowania roota) | `DEPLOY_SUDO` | zmienna `scripts/deploy.sh` | `auto` (sudo, gdy cel to nie `root@`) | § 4.4 | — (produkcja: `root@`) |
 | Domeny nadawcy przekaźnika poczty | `ALLOWED_SENDER_DOMAINS` | `.env` | `SITE_DOMAIN` | § 9.7, § 49 | — |
 | Podsieć sieci `mail` (klienci przekaźnika poczty) | `MAIL_SUBNET` | `.env` | 172.30.10.0/24 | § 54.2 | — (dawne `MAIL_CLIENT_NETWORKS` nie jest czytane) |
 | Poczta zwrotna (bounce) | `MAIL_BOUNCE_TARGET` | `.env` | `capture` (compose; skrypt bez zmiennej – `discard`) | § 49.7, § 52 | `discard` do wdrożenia MAIL-02 |
@@ -731,7 +732,8 @@ a klucz hosta nie jest przyjmowany „przy pierwszym kontakcie”: krok „Klucz
 `DEPLOY_SSH_KNOWN_HOSTS` do `~/.ssh/known_hosts`, a `scripts/deploy.sh` dostaje
 `SSH_STRICT_HOST_KEY_CHECKING=yes`. Na laptopie operatora domyślne zostaje `accept-new`.
 
-Klucz wdrożeniowy ma na serwerze pełne uprawnienia roota. Jeśli kiedykolwiek wyciekł – wymień go:
+Klucz wdrożeniowy ma na serwerze pełne uprawnienia roota (także jako klucz konta z sudo bez hasła,
+§ 4.4). Jeśli kiedykolwiek wyciekł – wymień go:
 `ssh-keygen -t ed25519 -f ~/.ssh/olimpiada_deploy`, wpisz nowy klucz publiczny do
 `/root/.ssh/authorized_keys`, usuń stary, podmień sekret w GitHubie.
 
@@ -826,6 +828,59 @@ reset hasła. Zestaw usług z profilem `full` jest **równy** temu, co startuje 
 `docker-compose.yml` — pilnuje tego `scripts/tests/compose_profiles_test.sh`, a rozgałęzienia
 w kroku 4/8 `scripts/tests/deploy_image_source_test.sh`. Produkcja Olimpiady Kwantowej **nie
 używa** tej nakładki: `scripts/deploy.sh` startuje komplet usług, tak jak dotąd.
+
+### 4.4. Wdrożenie przez konto z `sudo` (bez logowania roota, OPS-SUDO)
+
+Gdy dostawca albo organizator nie zgadza się na logowanie roota przez SSH (nowy serwer CloudFerro:
+konto `eouser`), `scripts/deploy.sh` działa z **dowolnym kontem z `sudo` bez hasła**:
+
+```bash
+scripts/deploy.sh eouser@124.197.41.207            # z laptopa
+# workflow GitHuba: target = eouser@<host> (DEPLOY_SSH_KNOWN_HOSTS z kluczem tego hosta)
+```
+
+Zasada (`scripts/lib/remote.sh`): jeśli część celu przed `@` **nie jest** `root`, każde z poleceń
+zdalnych wdrożenia (ok. 30 wywołań ssh: kroki z heredokiem, potoki `git archive | tar`, odczyty
+z `.env`, blokada proxy w tle) idzie jako `sudo -n -H -- bash -c '<to samo polecenie>'`. Polecenie
+jest tym samym napisem, który przy `root@` dostawała powłoka roota – zmienne kroków stoją w nim
+(`env A=… bash -s`), więc nie gubi ich czyszczenie środowiska przez sudo, a wejście (skrypt kroku,
+paczka kodu, hasło koordynatora w pierwszych linijkach) sudo przekazuje bez zmian. `-H` daje
+`HOME=/root`, jak przy logowaniu roota. Skrypty uruchamiane na serwerze (`rollback.sh`, `smoke.sh`,
+`proxy_config.sh`, `maintenance.sh`, `djcms_db.sh`, `upgrade_postgres18.sh`) i cron kopii
+(`/etc/cron.d/olimpiada-backup`, nie crontab konta – § 1.2) działają więc jako root, jak dotąd.
+Pliki zostają tam, gdzie były: `/opt/olimpiada`, `/opt/olimpiada-backups`, `/etc/…`.
+
+Przełącznik `DEPLOY_SUDO` (zmienna `scripts/deploy.sh`): `auto` (domyślnie, jak wyżej), `1` – sudo
+zawsze (np. cel jako alias z `~/.ssh/config`, bez `użytkownik@`), `0` – nigdy. Dla `root@…` (obecna
+produkcja, workflow) polecenia ssh są **bajt w bajt** te same, co przed tą zmianą, a krok 0 nic nie
+robi – pilnuje tego `scripts/tests/deploy_sudo_test.sh`.
+
+**Wymaganie na serwerze: sudo BEZ hasła dla wszystkich poleceń** (sesja wdrożenia nie ma terminala,
+więc pytanie o hasło nie ma gdzie się pojawić – `sudo -n` kończy się wtedy błędem):
+
+```bash
+# na serwerze, jako to konto (raz):
+echo 'eouser ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-olimpiada-deploy
+sudo chmod 440 /etc/sudoers.d/90-olimpiada-deploy && sudo visudo -c
+```
+
+Obrazy chmurowe (CloudFerro, Ubuntu cloud-init) zwykle już tak mają konto domyślne. Ograniczenie
+sudo do listy poleceń nie zadziała: wdrożenie uruchamia `bash` z dowolnym skryptem, więc praktycznie
+i tak jest rootem – klucz `~/.ssh/olimpiada_deploy` chroni się tak samo jak klucz roota (§ 4.2).
+Krok 0 wdrożenia sprawdza `sudo -n true` i bez uprawnień kończy pracę **zanim cokolwiek zmieni**,
+z komunikatem o NOPASSWD. `requiretty` w sudoers (stare dystrybucje) też to zatrzyma – usuń tę opcję.
+
+Ręczne polecenia na takim serwerze – z `sudo` (podpowiedzi wdrożenia po błędzie już je zawierają):
+
+```bash
+ssh eouser@<host> "cd /opt/olimpiada && sudo bash scripts/rollback.sh run"
+ssh eouser@<host> "cd /opt/olimpiada && sudo scripts/maintenance.sh status"
+ssh eouser@<host> "cd /opt/olimpiada && sudo docker compose ps"
+```
+
+Tak samo działają `scripts/deploy_jitsi.sh eouser@<host>` i `scripts/pull_prod_data.sh eouser@<host>`.
+Konto nie musi być w grupie `docker` (wszystko idzie przez sudo); nie dodawaj go tam – to drugi,
+niezależny od sudo dostęp na prawach roota.
 
 ---
 
