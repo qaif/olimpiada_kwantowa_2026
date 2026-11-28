@@ -4,6 +4,11 @@
 # Uruchomienie (Git Bash / Linux, z dowolnego katalogu):
 #   scripts/tests/deploy_djcms_test.sh
 #   DEPLOY_BASELINE_REF=main scripts/tests/deploy_djcms_test.sh   # + porównanie z deploy.sh z gałęzi
+#   DEPLOY_TEST_TARGET=eouser@test.invalid scripts/tests/deploy_djcms_test.sh
+#       # cały test przez konto z sudo (OPS-SUDO): atrapa ssh sprawdza, że KAŻDE polecenie zdalne
+#       # jest owinięte w `sudo -n -H -- bash -c '…'`, zapisuje do dziennika polecenie odpakowane
+#       # (więc wszystkie sprawdzenia niżej porównują to samo, co dla root@) i wykonuje oryginał
+#       # przez atrapę sudo (scripts/tests/deploy_sudo_test.sh, DEPLOY_SUDO_FULL=1)
 #
 # Najważniejszy przypadek jest pierwszy: **bez `DJCMS_ENABLED` wdrożenie wykonuje dokładnie te
 # polecenia dockera, co przed DJ-01, i nie zmienia w .env ani bajtu** (DJ-01 § 1.2 p. 9, kryterium
@@ -59,14 +64,25 @@ cat >"$BIN/ssh" <<'STUB'
 while [ $# -gt 0 ]; do
   case "$1" in
     -i|-o) shift 2 ;;
-    *) shift; break ;;   # cel (user@host)
+    *) target="$1"; shift; break ;;   # cel (user@host)
   esac
 done
-cmd="$*"
+cmd="$*" raw="$*"
+# Konto z sudo (DEPLOY_TEST_TARGET=eouser@…, OPS-SUDO): krok 0 (`sudo -n true`) tylko do SSH_LOG.raw;
+# reszta MUSI być owinięta – polecenie bez sudo trafia do SSH_LOG.nosudo (test kończy się błędem);
+# do SSH_LOG idzie polecenie odpakowane z apostrofów, a wykonywany jest oryginał (atrapa sudo).
+if [ "${target%%@*}" != "root" ]; then
+  printf '%s\n' "$raw" >>"$SSH_LOG.raw"
+  [ "$raw" = "sudo -n true" ] && exit 0
+  case "$raw" in
+    "sudo -n -H -- bash -c '"*"'") eval "cmd=${raw#sudo -n -H -- bash -c }" ;;
+    *) printf '%s\n' "$raw" >>"$SSH_LOG.nosudo" ;;
+  esac
+fi
 n=$(( $(wc -l <"$SSH_LOG") + 1 ))
 printf '%s\n' "$cmd" >>"$SSH_LOG"
 # Sesja blokady (krok 2/8, w tle do końca wdrożenia): wejście przechodzi wprost – czeka na jego koniec.
-case "$cmd" in *"/caddy/.lock'"*) cd "$FAKE_HOME" && exec bash -c "$cmd" ;; esac
+case "$cmd" in *"/caddy/.lock'"*) cd "$FAKE_HOME" && exec bash -c "$raw" ;; esac
 cat >"$SSH_LOG.stdin.$n"
 # Krok 1/8 (apt, ufw) i 8/8 (/etc/cron.d, /etc/logrotate.d) – pomijane, patrz nagłówek testu.
 # Rozpoznanie po treści skryptu kroku – ale tylko dla `bash -s` (paczka kodu z kroku 2/8 zawiera
@@ -75,7 +91,17 @@ if [ "${cmd%bash -s}" != "$cmd" ] &&
    grep -qE 'apt-get install -y -qq ca-certificates|/etc/cron\.d/olimpiada-backup' "$SSH_LOG.stdin.$n"; then
   exit 0
 fi
-cd "$FAKE_HOME" && bash -c "$cmd" <"$SSH_LOG.stdin.$n"
+cd "$FAKE_HOME" && bash -c "$raw" <"$SSH_LOG.stdin.$n"
+STUB
+
+# sudo (tylko przy DEPLOY_TEST_TARGET innym niż root@): dokładnie forma ze scripts/lib/remote.sh;
+# środowisko zostaje (atrapy dockera i curl czytają z niego swoje dzienniki) – czyszczenie środowiska
+# przez prawdziwe sudo sprawdza scripts/tests/deploy_sudo_test.sh.
+cat >"$BIN/sudo" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2 $3 $4 $5" = "-n -H -- bash -c" ] || { echo "atrapa sudo: nieoczekiwane argumenty: $*" >&2; exit 91; }
+shift 3
+exec "$@"
 STUB
 
 # docker: zapis wywołania i odpowiedzi, których potrzebują kroki (zdrowe usługi, liczba klientów
@@ -208,7 +234,7 @@ case "$path" in
   *) printf 'HTTP/2 200\r\n%s\r\n' "${STUB_CURL_MODE:+x-djcms-mode: $STUB_CURL_MODE}" ;;
 esac
 STUB
-chmod +x "$BIN/ssh" "$BIN/docker" "$BIN/git" "$BIN/curl"
+chmod +x "$BIN/ssh" "$BIN/sudo" "$BIN/docker" "$BIN/git" "$BIN/curl"
 
 # Drzewo „z repozytorium”, które deploy rozpakowuje na serwerze: stan roboczy (także niezacommitowany).
 tar -C "$ROOT" -cf "$WORK/tree.tar" --exclude='deploy/Caddyfile.generated' \
@@ -260,7 +286,7 @@ run_deploy() {
   # run_deploy <plik deploy.sh> <etykieta> [ZMIENNA=wartość…] – jeden pełny przebieg; kod wyjścia.
   local script="$1" label="$2"; shift 2
   DOCKER_LOG="$WORK/$label.docker"; SSH_LOG="$WORK/$label.ssh"; OUT="$WORK/$label.out"
-  : >"$DOCKER_LOG"; : >"$SSH_LOG"; rm -f "$DOCKER_LOG.sql" "$DOCKER_LOG.curl" "$BOX/sync_fails"
+  : >"$DOCKER_LOG"; : >"$SSH_LOG"; rm -f "$DOCKER_LOG.sql" "$DOCKER_LOG.curl" "$BOX/sync_fails" "$SSH_LOG.raw" "$SSH_LOG.nosudo"
   # Kontrola dymna i wycofanie (OPS-04) bez czekania: jedna próba, bez przerw; ponawianie
   # sync_competitions bez przerw. Atrapa ssh przekazuje środowisko dalej, więc dochodzą do „serwera”.
   ( env -u DJCMS_ENABLE -u DJCMS_IMAGE -u DJCMS_ADMIN_EMAIL -u DJCMS_ADMIN_PASSWORD -u WEB_IMAGE \
@@ -270,7 +296,7 @@ run_deploy() {
       SMOKE_RETRIES=1 SMOKE_RETRY_DELAY=0 ROLLBACK_WAIT_SECONDS=0 WEBTEX_WAIT_TRIES=1 DJCMS_SYNC_RETRY_DELAYS="0 0 0" \
       FAKE_HOME="$WORK/home" REMOTE_DIR="$SRV" BACKUP_DIR="$BAK" SSH_KEY=/dev/null \
       APP_VERSION=vtest MAIL_PUBLIC_IP=203.0.113.7 "$@" \
-      bash "$script" ${DEPLOY_FLAGS:-} root@test.invalid ) </dev/null >"$OUT" 2>&1
+      bash "$script" ${DEPLOY_FLAGS:-} "${DEPLOY_TEST_TARGET:-root@test.invalid}" ) </dev/null >"$OUT" 2>&1
 }
 
 show_on_fail() {  # show_on_fail <kod> <plik> – przy porażce pokaż plik (wcięty)
@@ -1062,6 +1088,22 @@ rc=$?
   && ! grep -q 'rollback.sh auto' "$WORK/latex-down.ssh"
 check "webtex nie healthy: UWAGA w logu, wdrożenie kończy się powodzeniem, bez wycofania" $?
 show_on_fail $rc "$WORK/latex-down.out"
+
+# Konto z sudo (OPS-SUDO): w żadnym przebiegu ani jednego polecenia zdalnego bez sudo, a krok 0
+# (`sudo -n true`) na początku każdego przebiegu bieżącego deploy.sh.
+if [ "${DEPLOY_TEST_TARGET:-root@test.invalid}" != "root@test.invalid" ]; then
+  ! cat "$WORK"/*.ssh.nosudo 2>/dev/null | grep -q .
+  check "[$DEPLOY_TEST_TARGET] każde polecenie zdalne przez sudo -n -H -- bash -c" $?
+  cat "$WORK"/*.ssh.nosudo 2>/dev/null | head -n 5 | sed 's/^/     /'
+  n_raw=0 n_first=0
+  for f in "$WORK"/*.ssh.raw; do
+    [ -e "$f" ] || continue
+    n_raw=$((n_raw + 1))
+    [ "$(head -n 1 "$f")" = "sudo -n true" ] && n_first=$((n_first + 1))
+  done
+  [ "$n_raw" -gt 0 ] && [ "$n_first" = "$n_raw" ]
+  check "[$DEPLOY_TEST_TARGET] krok 0 (sudo -n true) pierwszym poleceniem w każdym z $n_raw przebiegów" $?
+fi
 
 if [ "$failures" -ne 0 ]; then
   printf '\n%d test(ów) nie przeszło.\n' "$failures"

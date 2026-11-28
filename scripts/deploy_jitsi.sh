@@ -4,6 +4,9 @@
 # Użycie (po scripts/deploy.sh, z katalogu repo):
 #   scripts/deploy_jitsi.sh root@169.58.242.197
 #   SSH_KEY=~/.ssh/olimpiada_deploy scripts/deploy_jitsi.sh root@olimpiadakwantowa.pl
+#   scripts/deploy_jitsi.sh eouser@<host>      # konto z sudo bez hasła (NOPASSWD), bez logowania roota
+# Cel `użytkownik@host` z użytkownikiem innym niż root (albo DEPLOY_SUDO=1) = każde polecenie zdalne
+# przez `sudo -n` – jak w scripts/deploy.sh (scripts/lib/remote.sh, docs/OPERACJE.md § 4.4).
 #
 # Co robi: kopiuje deploy/jitsi/ na serwer, tworzy jednorazowo jitsi/.env z sekretami (nie nadpisuje),
 # przekazuje portalowi sekret przepustek (niżej), otwiera UDP 10000 w ufw, startuje kontenery
@@ -32,16 +35,22 @@ TARGET="${1:?użycie: scripts/deploy_jitsi.sh user@host}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/olimpiada_deploy}"
 REMOTE_DIR="${REMOTE_DIR:-/opt/olimpiada}"
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$TARGET")
+# Polecenia zdalne przez `remote` – dla root@ bajt w bajt to samo ssh, dla innego konta przez sudo.
+# shellcheck source=lib/remote.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/remote.sh"
+remote_sudo_init || exit 2
 
 log() { printf '\n==> %s\n' "$*"; }
 
+remote_sudo_check
+
 log "1/5 Pliki Jitsi -> $REMOTE_DIR/jitsi (oraz aktualny deploy/Caddyfile z blokiem meet.<domena>)"
-"${SSH[@]}" "mkdir -p '$REMOTE_DIR/jitsi' '$REMOTE_DIR/deploy'"
-tar -C deploy/jitsi -cf - . | "${SSH[@]}" "tar -x -C '$REMOTE_DIR/jitsi'"
-tar -C deploy -cf - Caddyfile | "${SSH[@]}" "tar -x -C '$REMOTE_DIR/deploy'"
+remote "mkdir -p '$REMOTE_DIR/jitsi' '$REMOTE_DIR/deploy'"
+tar -C deploy/jitsi -cf - . | remote "tar -x -C '$REMOTE_DIR/jitsi'"
+tar -C deploy -cf - Caddyfile | remote "tar -x -C '$REMOTE_DIR/deploy'"
 
 log "2/5 jitsi/.env (tworzony tylko raz), sekret przepustek w obu .env i zapora"
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 gen() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
@@ -137,7 +146,7 @@ fi
 REMOTE
 
 log "3/5 Portal widzi sekret przepustek (web/worker/beat) – przed zamknięciem Jitsi"
-"${SSH[@]}" env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
+remote env REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd "$REMOTE_DIR"
 envv() { sed -n "s/^$1=//p" "$2" | tail -n 1 | tr -d '\r\042\047'; }
@@ -173,11 +182,11 @@ echo "jitsi: ENABLE_AUTH=$(sed -n 's/^ENABLE_AUTH=//p' .env | tail -n 1)"
 REMOTE
 
 log "4/5 Start kontenerów Jitsi i przeładowanie Caddy"
-"${SSH[@]}" "cd '$REMOTE_DIR/jitsi' && docker compose -p olimpiada-jitsi --env-file .env -f docker-compose.jitsi.yml pull -q && docker compose -p olimpiada-jitsi --env-file .env -f docker-compose.jitsi.yml up -d --remove-orphans && cd '$REMOTE_DIR' && docker compose restart proxy >/dev/null && docker compose -p olimpiada-jitsi ps --format '{{.Service}} {{.Status}}'"
+remote "cd '$REMOTE_DIR/jitsi' && docker compose -p olimpiada-jitsi --env-file .env -f docker-compose.jitsi.yml pull -q && docker compose -p olimpiada-jitsi --env-file .env -f docker-compose.jitsi.yml up -d --remove-orphans && cd '$REMOTE_DIR' && docker compose restart proxy >/dev/null && docker compose -p olimpiada-jitsi ps --format '{{.Service}} {{.Status}}'"
 
 log "5/5 DNS i sprawdzenie"
-SITE_DOMAIN=$("${SSH[@]}" "grep -E '^SITE_DOMAIN=' '$REMOTE_DIR/.env' | cut -d= -f2-")
-IP=$("${SSH[@]}" "grep -E '^JVB_ADVERTISE_IPS=' '$REMOTE_DIR/jitsi/.env' | cut -d= -f2-")
+SITE_DOMAIN=$(remote "grep -E '^SITE_DOMAIN=' '$REMOTE_DIR/.env' | cut -d= -f2-")
+IP=$(remote "grep -E '^JVB_ADVERTISE_IPS=' '$REMOTE_DIR/jitsi/.env' | cut -d= -f2-")
 cat <<EOF
 Rekord DNS do dodania u operatora strefy (jeśli jeszcze go nie ma):
   A   meet.$SITE_DOMAIN   ->   $IP

@@ -18,6 +18,8 @@
 #   scripts/pull_prod_data.sh root@169.58.242.197
 #   scripts/pull_prod_data.sh --with-submissions root@169.58.242.197   # także bucket `submissions`
 #   SSH_KEY=~/.ssh/olimpiada_deploy KEEP_DUMP=1 scripts/pull_prod_data.sh root@olimpiadakwantowa.pl
+#   scripts/pull_prod_data.sh eouser@<host>    # konto z sudo bez hasła – polecenia zdalne przez
+#                                              # `sudo -n` (scripts/lib/remote.sh, OPERACJE § 4.4)
 #
 # Co robi:
 #   1. pg_dump w kontenerze `db` na serwerze (BEZ danych tabel `authtoken_token` i `django_session`
@@ -42,6 +44,9 @@ TARGET="${1:?użycie: scripts/pull_prod_data.sh [--with-submissions] user@host}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/olimpiada_deploy}"
 REMOTE_DIR="${REMOTE_DIR:-/opt/olimpiada}"
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$TARGET")
+# shellcheck source=lib/remote.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/remote.sh"
+remote_sudo_init || exit 2
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 # Prace uczestników (bucket `submissions`) tylko na wyraźne żądanie: do odtworzenia błędu strony
 # czy CMS-u wystarczają media redakcyjne, a prace to największa i najwrażliwsza część danych.
@@ -53,17 +58,19 @@ trap '[ "${KEEP_DUMP:-0}" = 1 ] && echo "Pliki zostawione w: $WORK" || rm -rf "$
 
 log() { printf '\n==> %s\n' "$*"; }
 
+remote_sudo_check
+
 log "1/6 Dump bazy z produkcji ($TARGET:$REMOTE_DIR)"
 # `--exclude-table-data`: struktura tabel zostaje (migracje się zgadzają), ale jawne tokeny API
 # (`authtoken_token` – klucz w bazie wprost) i sesje produkcji nie wyjeżdżają z serwera wcale.
-"${SSH[@]}" "cd '$REMOTE_DIR' && docker compose exec -T db sh -c 'pg_dump -Fc --exclude-table-data=authtoken_token --exclude-table-data=django_session -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" > "$WORK/prod.dump"
+remote "cd '$REMOTE_DIR' && docker compose exec -T db sh -c 'pg_dump -Fc --exclude-table-data=authtoken_token --exclude-table-data=django_session -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" > "$WORK/prod.dump"
 ls -la "$WORK/prod.dump"
 
 log "2/6 Obiekty MinIO z produkcji ($BUCKETS)"
 # Obraz MinIO nie ma ``tar`` – ``mc mirror`` zrzuca obiekty do katalogu w kontenerze, ``docker compose cp``
 # wyciąga go na hosta, a pakuje dopiero ``tar`` hosta. Wyjście ``cp`` idzie do /dev/null, bo stdout
 # tego polecenia jest strumieniem archiwum.
-"${SSH[@]}" "cd '$REMOTE_DIR' && docker compose exec -T minio sh -c '
+remote "cd '$REMOTE_DIR' && docker compose exec -T minio sh -c '
   set -e
   mc alias set local http://127.0.0.1:9000 \"\$MINIO_ROOT_USER\" \"\$MINIO_ROOT_PASSWORD\" >/dev/null
   rm -rf /tmp/pull && mkdir -p /tmp/pull

@@ -12,6 +12,22 @@ podsekcją `### <tytuł>` wydania `## v<x.y.z> – <data tagu> – <opis tagu>`.
 Pełny opis każdej funkcji: [`../README.md`](../README.md). Stan prac i dług techniczny:
 [`BACKLOG.md`](BACKLOG.md).
 
+## [Unreleased] – Wdrożenie przez konto z sudo, bez logowania roota (OPS-SUDO)
+
+- `scripts/deploy.sh` działa z celem `eouser@<host>` (zwykłe konto z sudo **bez hasła**, nowy
+  serwer CloudFerro, na którym organizator nie zgodził się na logowanie roota): gdy użytkownik celu
+  nie jest `root` (albo przy `DEPLOY_SUDO=1`), każde polecenie zdalne idzie jako
+  `sudo -n -H -- bash -c '<to samo polecenie>'` – wspólna funkcja `remote` w nowym
+  `scripts/lib/remote.sh` zamiast 32 bezpośrednich wywołań ssh. Krok 0 sprawdza `sudo -n true`
+  i bez NOPASSWD kończy wdrożenie, zanim cokolwiek się zmieni; podpowiedzi po błędzie (wycofanie,
+  strona prac technicznych) dostają `sudo`. To samo w `scripts/deploy_jitsi.sh`
+  i `scripts/pull_prod_data.sh`. Opis i wpis do sudoers: docs/OPERACJE.md § 4.4.
+- Dla `root@…` (obecna produkcja, `.github/workflows/deploy.yml`) polecenia ssh są bajt w bajt te
+  same co dotąd. Test `scripts/tests/deploy_sudo_test.sh` (wybór trybu, argv ssh dla roota,
+  równoważność wyniku, wejścia i kodu wyjścia przez atrapę sudo czyszczącą środowisko);
+  `scripts/tests/deploy_djcms_test.sh` przyjmuje `DEPLOY_TEST_TARGET=eouser@…` i przechodzi całe
+  wdrożenie przez sudo.
+
 ## [Unreleased] – Mapa uczestników w sekcji „Dokumenty” (MAP-01)
 
 - Publiczna strona **`/dokumenty/mapa-uczestnikow/`** (`apps.participant_map`, flaga konkursu
