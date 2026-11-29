@@ -332,8 +332,9 @@ def test_a_wide_logo_takes_two_columns_of_the_grid(web_client, partners):
     wide = [block.value["name"] for block in page.partners if block.value.is_wide]
 
     # Pas PCSS-u ma w plikach organizatora proporcję 7,7, znak AIQLAB-u 3,3 – oba są „napisami”
-    # szerszymi od kadru. Reszta (godła 0,8–1,1, Wydział Fizyki UW 2,5) wypełnia kadr w pionie.
-    assert wide == ["Poznańskie Centrum Superkomputerowo-Sieciowe", "AIQLAB Institute"]
+    # szerszymi od kadru, tak samo znak CloudFerro z nagłówka cloudferro.com (3,7). Reszta (godła
+    # 0,8–1,1, Wydział Fizyki UW 2,5) wypełnia kadr w pionie.
+    assert wide == ["Poznańskie Centrum Superkomputerowo-Sieciowe", "AIQLAB Institute", "CloudFerro"]
 
     content = web_client.get("/").content.decode()
     strip = content.split('class="partner-strip"', 1)[1].split("</ul>", 1)[0]

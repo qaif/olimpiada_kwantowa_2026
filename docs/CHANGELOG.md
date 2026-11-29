@@ -12,6 +12,24 @@ podsekcją `### <tytuł>` wydania `## v<x.y.z> – <data tagu> – <opis tagu>`.
 Pełny opis każdej funkcji: [`../README.md`](../README.md). Stan prac i dług techniczny:
 [`BACKLOG.md`](BACKLOG.md).
 
+## [Unreleased] – Partner instytucjonalny CloudFerro
+
+- CloudFerro (polski dostawca chmury, od 29.11.2026 hostuje produkcję Olimpiady) dochodzi do
+  manifestu `apps/cms/fixtures/partners/partners.json` jako `partner-instytucjonalny`
+  z adresem `https://www.cloudferro.com/pl/` i opisem początkowym „Dostawca infrastruktury
+  chmurowej Olimpiady.”. Logotyp `cloudferro.png` (1598×435, przezroczyste tło) to oficjalny znak
+  z nagłówka cloudferro.com (`Logo-2.svg` w bibliotece mediów strony, wersja na jasne tło)
+  zrastrowany bez zmian proporcji – press kitu CloudFerro nie publikuje.
+- Strona `/partnerzy/`, pas partnerów na stronie głównej i slider w menu biorą partnera ze strony
+  `PartnersPage`, więc po `manage.py seed_partners` CloudFerro pojawia się wszędzie bez zmian
+  w szablonach. Znak ma proporcję 3,7 – powyżej `WIDE_LOGO_RATIO` – i dostaje dwie kolumny siatki
+  jak PCSS i AIQLAB (test `test_a_wide_logo_takes_two_columns_of_the_grid`).
+- Na produkcji komenda dopisuje CloudFerro **na koniec** listy (dopasowanie po nazwie, redakcja
+  w `/cms/` nietknięta); kolejność wśród partnerów instytucjonalnych ustawia redakcja w Strony →
+  Partnerzy. Plakaty (`/plakaty/`) to gotowe pliki wgrywane przez koordynatora
+  (`apps.promo.PromoMaterial`), a nie render z listy partnerów – nową wersję plakatu z CloudFerro
+  trzeba podmienić w `/coordinator/posters/`.
+
 ## [Unreleased] – Wdrożenie przez konto z sudo, bez logowania roota (OPS-SUDO)
 
 - `scripts/deploy.sh` działa z celem `eouser@<host>` (zwykłe konto z sudo **bez hasła**, nowy

@@ -63,6 +63,13 @@
       "url": "https://www.uj.edu.pl/"
     },
     {
+      "file": "cloudferro.png",
+      "name": "CloudFerro",
+      "level": "partner-instytucjonalny",
+      "url": "https://www.cloudferro.com/pl/",
+      "description": "Dostawca infrastruktury chmurowej Olimpiady."
+    },
+    {
       "name": "Wydział Informatyki i Telekomunikacji Politechniki Wrocławskiej",
       "level": "partner-naukowy"
     },
