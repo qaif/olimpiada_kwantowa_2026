@@ -6551,10 +6551,13 @@ ekosystemem `uv` (pyproject + `uv.lock` razem). Python 3.14 → 3.15 oraz wersje
 i Redisa są ignorowane – to decyzje z własną procedurą. Tak samo (DEP-01, 5.10.2026; uzasadnienia
 w komentarzach `.github/dependabot.yml`): numpy ≥ 2.5 (linia Pyodide w notebook-lab, QC-01),
 wersja główna Uptime Kumy (2.x migruje dane bez drogi powrotu) i obraz
-Playwrighta (idzie w parze z `playwright==` w `e2e/requirements.txt`). Wpis dla redis-py ≥ 6.5 (kombu 5.6 deklarował `redis<6.5`) zniknął
-21.11.2026 razem z przejściem na Celery/kombu 5.7 (`redis>=6.4,<9`) – granica `<6.5` w pyproject
-zostaje, a podbicie do 7.x/8.x przyjdzie zwykłym PR-em. PR Dependabota przechodzi ten sam CI
-co każdy inny (testy + skany); scalanie ręcznie, po przeglądzie.
+Playwrighta (idzie w parze z `playwright==` w `e2e/requirements.txt`; oba podbite do 1.65.2
+29.11.2026). Wpis dla redis-py ≥ 6.5 (kombu 5.6 deklarował `redis<6.5`) zniknął 21.11.2026 razem
+z przejściem na Celery/kombu 5.7 (`redis>=6.4,<9`), a 29.11.2026 zniknęła i granica `<6.5`
+w pyproject: klient to linia 8.2 (`redis>=8.2,<8.3`; co zmienia RESP3 i domyślne limity czasu –
+komentarz przy pinie); kolejne wydania mniejsze 8.x przychodzą zwykłymi PR-ami, a 9.x czeka
+także na kombu. PR Dependabota
+przechodzi ten sam CI co każdy inny (testy + skany); scalanie ręcznie, po przeglądzie.
 
 ### 47.7. Jednorazowo w ustawieniach repozytorium (administrator GitHuba)
 

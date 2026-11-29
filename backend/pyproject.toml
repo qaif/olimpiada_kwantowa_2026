@@ -31,15 +31,21 @@ dependencies = [
     # nie mają ani koła, ani źródeł (``psycopg-binary`` wychodzi wyłącznie jako koła), więc na
     # 3.14 w ogóle się nie instalują.
     "psycopg[binary,pool]>=3.2.10,<3.4",
-    # Linia 6.4 (DEP-01, 5.10.2026). Do 21.11.2026 górną granicę wymuszała deklaracja kombu 5.6
-    # (transport Celery 5.6): ``redis<6.5``. Od Celery/kombu 5.7 (``celery>=5.7`` niżej) kombu
-    # dopuszcza ``redis>=6.4,<9``, więc granica jest już tylko nasza: przejście na redis-py 7/8 to
-    # osobne podbicie wersji głównej (Dependabot je zaproponuje – wpis ``ignore`` w
-    # .github/dependabot.yml zniknął razem z kombu 5.6), sprawdzane z django-redis. Zmiany 6.0 nas nie dotyczą:
-    # ``ssl_check_hostname`` (Redis bez TLS, sieć ``cache``), domyślne ponowienia klienta (django-redis
-    # i kombu podają własną pulę połączeń, więc obowiązuje ``retry`` puli – bez ponowień, jak w 5.x),
-    # RedisGraph/RedisGears i dialekt wyszukiwania (nieużywane).
-    "redis>=6.4,<6.5",
+    # Linia 8.2 (29.11.2026; wcześniej 6.4 z DEP-01). Do 21.11.2026 górną granicę wymuszała
+    # deklaracja kombu 5.6 (``redis<6.5``); kombu 5.7 (``celery>=5.7`` niżej) dopuszcza
+    # ``redis>=6.4,<9``, a django-redis 7.0 – ``redis>=4.0.2``. Zmiany 7.0 (typy, ``RLock`` zamiast
+    # ``Lock``) nas nie dotyczą. Zmiany 8.0, które dotyczą: RESP3 na łączu domyślnie (``HELLO`` –
+    # Redis 7 w compose je zna, a serwer, który go odrzuci, dostaje RESP2; kształt odpowiedzi
+    # zostaje zgodny z RESP2), domyślne ``socket_timeout``/``socket_connect_timeout`` 5 s (dotąd
+    # bez limitu) i pula do 100 połączeń. Limit czasu dotyczy wyłącznie cache'u (django-redis nie
+    # podaje tych opcji): zawieszony Redis kończy się po 5 s błędem, który ``IGNORE_EXCEPTIONS``
+    # zamienia w chybienie, zamiast trzymać wątek gunicorna bez końca. kombu podaje
+    # ``socket_timeout=None`` jawnie, więc broker Celery działa jak dotąd. Nowe domyślne ponowienia
+    # (10 prób z odstępem wykładniczym) obowiązują tylko klienta bez własnej puli – django-redis
+    # i kombu podają pulę, a połączenie z puli nadal nie ponawia (sprawdzone 29.11.2026: 0 ponowień
+    # w 6.4 i w 8.2). Górna granica przy następnej wersji mniejszej – redis-py zmienia domyślne
+    # zachowanie także w wydaniach mniejszych.
+    "redis>=8.2,<8.3",
     # 7.0: pierwsza linia z ``Django>=5.2`` w metadanych; 5.4 nie instaluje się obok Django 6.1.
     "django-redis>=7.0,<7.1",
     # 5.7 (21.11.2026): kombu 5.7 – dolna granica pilnuje, że ``redis`` wyżej nie trafi na kombu 5.6
@@ -59,12 +65,17 @@ dependencies = [
     # ukaże się wydanie z ``Django<6.2`` (albo bez górnej granicy) – wtedy ta linia i sekcja
     # ``[tool.uv]`` mają wypaść razem.
     "django-celery-beat>=2.9,<2.10",
-    # 26.2 (DEP-01, 5.10.2026). Dolna granica nie jest „co działa”, tylko „co rozumie nasze
-    # polecenie”: od 25.1 gunicorn domyślnie otwiera gniazdo sterujące w ``~/.gunicorn/`` – w kontenerze
+    # 27.0 (29.11.2026; wcześniej 26.2 z DEP-01). Dolna granica nie jest „co działa”, tylko „co rozumie
+    # nasze polecenie”: od 25.1 gunicorn domyślnie otwiera gniazdo sterujące w ``~/.gunicorn/`` – w kontenerze
     # z ``read_only: true`` kończy się to błędem w logu przy każdym starcie – więc polecenie w
     # docker-compose.yml i Dockerfile wyłącza je flagą ``--no-control-socket``, której 23.x nie zna
     # (gunicorn z taką flagą nie wystartowałby). Granica i flaga muszą się zmieniać razem.
-    "gunicorn>=26.2,<27",
+    # 27.0: bez zmian opcji i API ``glogging.Logger`` (``config.gunicorn_logging``); jedyna zmiana
+    # łamiąca to 400 dla ``Transfer-Encoding`` bez ``chunked`` na końcu (RFC 9112). Parser jest
+    # surowszy: 400 dla surowych bajtów spoza ASCII i znaków sterujących w ścieżce (przeglądarki
+    # i Caddy kodują je procentowo), 414 zamiast 400 dla zbyt długiej linii żądania. gthread:
+    # bezczynne połączenia keep-alive nie wstrzymują już łagodnego zamknięcia przy ``--max-requests``.
+    "gunicorn>=27.0,<28",
     # Bez ``uvicorn`` (do 10.10.2026 stał tu ``uvicorn[standard]``): serwis chodzi wyłącznie na WSGI
     # (gunicorn gthread – komentarz przy ``web`` w docker-compose.yml), a nic w kodzie go nie
     # importuje. Nieużywany serwer ASGI z ``uvloop``/``httptools``/``websockets`` w obrazie
@@ -76,6 +87,8 @@ dependencies = [
     # piaskownicy wykonuje kod uczniów (``import numpy as np`` jest w każdym notatniku). Linia 2.4
     # **celowo ta sama**, co w Pyodide 314.0.x w przeglądarce (numpy 2.4.6) – test widoczny w
     # przeglądarce i ukryty na serwerze liczą ten sam kod na tej samej wersji biblioteki.
+    # 29.11.2026: na PyPI jest 2.5.5, ale Pyodide laboratorium (``labbuild/pyodide.json``) zostaje
+    # na 314.0.7 z numpy 2.4.6 – podbicie numpy idzie razem z Pyodide, nie osobno.
     "numpy>=2.4,<2.5",
     "whitenoise>=6.7,<7.0",
     # CMS in-process (PROJEKT.md 1.1). 8.0 to pierwsza linia zgodna z Django 6.1 (metadane:
@@ -93,8 +106,9 @@ dependencies = [
     # używa Wagtail), wyzwanie leży w naszej bazie, a obrazek jest serwowany spod naszego adresu:
     # nie ma tu żadnego trzeciego podmiotu ani ciasteczka, czyli polityka cookies zostaje prawdziwa.
     # 0.7: pierwsze wydanie deklarujące Django 6.x. Linia 0.6 ma w metadanych ``Django<5.2``,
-    # więc przy Django 6.1 nie da się jej zainstalować.
-    "django-simple-captcha>=0.7,<0.8",
+    # więc przy Django 6.1 nie da się jej zainstalować. 0.8 (29.11.2026): audio CAPTCHA w prywatnym
+    # katalogu tymczasowym na żądanie, porzucone Django < 5.2 – bez zmian w API i ustawieniach.
+    "django-simple-captcha>=0.8,<0.9",
     # Arkusze .xlsx w obie strony: odczyt wykazu SIO przy budowaniu słownika szkół
     # (``apps.schools.sio``) i zapis eksportów koordynatora (``apps.core.exports``). Zależność
     # była wcześniej w ekstrze ``dev``, bo czytał ją wyłącznie import słownika uruchamiany ręcznie.
@@ -186,7 +200,13 @@ dependencies = [
     # przeskok wersji ma być świadomy i z przebiegiem ``apps/monitoring/tests``. Linia 3.x (dziś
     # alfa) zmienia API zakresów – osobne zadanie. 2.74 (21.11.2026): bez zmian w integracjach
     # z listy zamkniętej (Django, Celery, Redis, logging) ani w opcjach filtra; ``apps/monitoring`` zielone.
-    "sentry-sdk>=2.71,<2.75",
+    # 2.77 (29.11.2026): to samo – nowości dotyczą integracji AI/Bedrock, których nie włączamy
+    # (``default_integrations=False``). **Celowo bez 3.x** (3.0.0 z 23.11.2026): wysyłanie spanów
+    # strumieniem domyślnie i nowe opcje zbierania danych w miejsce ``send_default_pii`` zmieniają
+    # dokładnie to, na czym stoi filtr danych osobowych (kształt zdarzenia, ``before_send_transaction``),
+    # a zgodności GlitchTipa ze strumieniem spanów nikt jeszcze nie sprawdził – osobne zadanie
+    # z przewodnikiem migracji 2.x→3.x i przebiegiem ``apps/monitoring/tests``.
+    "sentry-sdk>=2.71,<2.78",
 ]
 
 [project.optional-dependencies]
