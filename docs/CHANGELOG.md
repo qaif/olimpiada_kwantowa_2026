@@ -12,6 +12,56 @@ podsekcją `### <tytuł>` wydania `## v<x.y.z> – <data tagu> – <opis tagu>`.
 Pełny opis każdej funkcji: [`../README.md`](../README.md). Stan prac i dług techniczny:
 [`BACKLOG.md`](BACKLOG.md).
 
+## [Unreleased] – Aktualizacja wszystkich zależności Pythona
+
+- Wszystkie cztery manifesty na najnowszych wydaniach z 29.11.2026: `backend/uv.lock` (52 pakiety
+  podbite, `uv lock --upgrade`), `djcms/uv.lock` (18), narzędzia budowy notebook-lab
+  (`labbuild/requirements.txt`, 4) i `e2e/requirements.txt` (5). Zawiera PR-y Dependabota #180,
+  #181, #182, #184, #186, #187 i #188. Bezpośrednie zależności ze zmianą wersji głównej albo
+  mniejszej:
+
+  | Pakiet | Projekt | Było | Jest |
+  |---|---|---|---|
+  | redis (redis-py) | backend | 6.4.0 | **8.2.0** |
+  | gunicorn | backend, djcms | 26.2.0 | **27.0.1** |
+  | djangocms-simple-admin-style | djcms | 2.1.1 | **6.1.0** |
+  | psycopg (+ psycopg-binary) | backend | 3.2.13 | 3.3.9 |
+  | django-simple-captcha | backend | 0.7.0 | 0.8.0 |
+  | pyhanko | backend | 0.37.0 | 0.38.2 |
+  | django-allauth | backend | 65.19.7 | 65.23.0 |
+  | sentry-sdk | backend | 2.74.0 | 2.77.0 |
+  | anthropic | backend | 2.6.0 | 2.14.0 |
+  | openai | backend | 3.28.0 | 3.60.0 |
+  | boto3 | backend | 1.43.111 | 1.44.13 |
+  | pypdf | backend | 7.1.1 | 7.2.0 |
+  | reportlab | backend | 5.0.1 | 5.1.2 |
+  | packaging | backend | 26.3 | 26.4 |
+  | pytest | backend (dev) | 9.1.1 | 9.2.0 |
+  | djangocms-text | djcms | 1.0.2 | 1.1.0 |
+  | playwright (+ obraz `mcr.microsoft.com/playwright/python`) | e2e, a11y | 1.49.1 | **1.65.2** |
+  | pytest | e2e | 8.3.4 | **9.2.0** |
+  | pytest-playwright | e2e | 0.6.2 | 0.10.0 |
+  | requests | e2e | 2.32.3 | 2.34.2 |
+
+  Łatki m.in.: Django 6.1.3, ruff 0.17.6, jupyterlite-core i jupyterlite-pyodide-kernel 0.8.7;
+  przechodnie z wersją główną: lxml 6.2.1 (poprawka GHSA-59qx-3jjv-x996), pkginfo 2.0 (budowa
+  notebook-lab), multidict 7, websockets 17, uritools 7.
+- **redis-py 8** zamiast przypięcia `<6.5`: kombu 5.7 dopuszcza `redis<9`, więc granica była już
+  tylko nasza. Na łączu RESP3 (Redis 7 w compose obsługuje `HELLO`; kształt odpowiedzi bez zmian),
+  cache dostaje domyślny limit 5 s na gniazdo (dotąd bez limitu – zawieszony Redis trzymał wątek
+  gunicorna) i pulę do 100 połączeń; broker Celery bez zmian (kombu podaje `socket_timeout=None`).
+  Ponowienia połączeń z puli – 0, jak w 6.4 (sprawdzone porównaniem obu wersji). OPERACJE § 47.6
+  zaktualizowane.
+- **gunicorn 27**: bez zmian opcji, `--no-control-socket` i `TokenMaskingLogger` działają jak dotąd.
+  Parser HTTP jest surowszy (400 dla `Transfer-Encoding` bez `chunked` na końcu, dla surowych
+  bajtów spoza ASCII i znaków sterujących w ścieżce; 414 dla zbyt długiej linii żądania).
+- **Celowo bez zmiany linii**: sentry-sdk zostaje na 2.x (`<2.78`) – 3.0 (23.11.2026) zmienia
+  wysyłanie spanów i opcje danych osobowych, na których stoi `apps.monitoring.scrubbing`; wpis
+  `ignore` w `.github/dependabot.yml`. numpy zostaje na 2.4 (Pyodide 314.0.7 w notebook-lab),
+  django-treebeard na 5.3.1 (granica `<6` w metadanych django CMS 5.1.3).
+- Bez nowych migracji w naszych aplikacjach (`makemigrations --check` w backendzie i djcms),
+  kontrakt tras djcms aktualny, pip-audit: 0 podatności w trzech zbiorach.
+
 ## [Unreleased] – Partner instytucjonalny CloudFerro
 
 - CloudFerro (polski dostawca chmury, od 29.11.2026 hostuje produkcję Olimpiady) dochodzi do
