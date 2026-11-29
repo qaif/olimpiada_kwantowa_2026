@@ -284,7 +284,7 @@ services:
     # wieloarchitekturowy `caddy:2.10` z 10.10.2026 (`docker buildx imagetools inspect caddy:2.10`,
     # Caddy v2.10.2). Aktualizacja = nowy skrót z tego samego polecenia (i ten sam obraz
     # w scripts/tests/*caddy*/djcms_routing_test.sh, które sprawdzają konfigurację na żywym Caddym).
-    image: caddy:2.10@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
+    image: caddy:2.11@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     restart: unless-stopped
     logging: *default-logging
     # Utwardzenie jak przy usługach aplikacji: Caddy jest jedynym kontenerem z portem na świat, więc
@@ -1220,7 +1220,7 @@ services:
 
   mailpit:
     profiles: [dev]
-    image: axllent/mailpit:v1.33
+    image: axllent/mailpit:v1.34
     logging: *default-logging
     # Wyłącznie na pętli zwrotnej hosta: podgląd poczty deweloperskiej (z linkami aktywacji i resetu
     # hasła) nie ma być widoczny z sieci, w której stoi laptop – tak jak porty z docker-compose.dev.yml.
