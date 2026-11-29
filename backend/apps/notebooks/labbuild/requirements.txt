@@ -10,23 +10,23 @@ jupyterlab-open-url-parameter==0.4.0 \
     --hash=sha256:24b1bcf62ec2b6924c3d0d52eef6d3ac4e818a472e145f7b780a8876aca4846c \
     --hash=sha256:74a27e0e3d487009ec38cd14e77f775ef07d0cb97f8f2972fa09fa485d09b9f8
     # via -r requirements.in
-jupyterlite-core==0.8.5 \
-    --hash=sha256:296767f7f8a99b493a83b8a75439e8969fe38b6d3d1816925d374755ccc78871 \
-    --hash=sha256:7ee0d20ea5591700d9b87b8f27be01f4f05404cabdf0346d3eff3ec935094f24
+jupyterlite-core==0.8.7 \
+    --hash=sha256:22ff5f082d02d4ce8603872833c5a158e2fa6428e56606829c6f03e56acdbc4b \
+    --hash=sha256:2fae74ca1573a60168b06fd4e2179af7363c6109de6a1bfd4100bf8e507a7887
     # via
     #   -r requirements.in
     #   jupyterlite-pyodide-kernel
-jupyterlite-pyodide-kernel==0.8.6 \
-    --hash=sha256:c9e698420e7f95f156c09c1474898ee6727b35b1740b369cb5f5aaa59ea73d3f \
-    --hash=sha256:ef53c638b1034473d72549642feb2fb9b8bfded970c7d5908551896c2b9b1268
+jupyterlite-pyodide-kernel==0.8.7 \
+    --hash=sha256:367f74c99ff8ae518f537d077659ade10d305aeb8e089811b4beb81a8dbafb15 \
+    --hash=sha256:b3f596a7452600f62af7bc9530cec49f70106a8e59e59290f4c6e9fb36d0f2f1
     # via -r requirements.in
-pkginfo==1.13 \
-    --hash=sha256:37e1bfb7b5b149829e6f140a225b517c4c8808d8d164f68137b9492023874061 \
-    --hash=sha256:4f70471c643f71fe84a06230c0e33c5c5b12a33b2fd21bff14ddaef5a974adb1
+pkginfo==2.0 \
+    --hash=sha256:98c7aaa804dfe017b0de65d4b41a2f4649a656f43d3c21525b13e8075716fa1b \
+    --hash=sha256:f7b4f267881785582c923631a0fa7e275b0d390a5cbab54aa4ec0ecc7eddb375
     # via jupyterlite-pyodide-kernel
-platformdirs==4.12.3 \
-    --hash=sha256:080f3b39423b5abfca9a23d84c4e9795f54d395cd8459867a8ded44084fcd5f8 \
-    --hash=sha256:427fc0bb321ae0c5b037fa03238ca74820437be162e78b4848c4d4055b9b766c
+platformdirs==4.14.9 \
+    --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
+    --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
     # via jupyter-core
 traitlets==5.16.1 \
     --hash=sha256:ed900c2b631aa3a112811139fa97b8d2c3bad5e989656bba4b7e52c7852c18c1 \
