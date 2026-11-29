@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd -W 2>/dev/null || pwd)"
 
 WEB_IMAGE="${A11Y_WEB_IMAGE:-olimpiada/web:dev}"
-PW_IMAGE="${A11Y_PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright/python:v1.49.1-jammy}"
+PW_IMAGE="${A11Y_PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright/python:v1.65.2-jammy}"
 PG_IMAGE="${A11Y_PG_IMAGE:-postgres:18-alpine}"
 MOUNT_BACKEND="${A11Y_MOUNT_BACKEND:-1}"
 P="${A11Y_PROJECT:-olimpiada-a11y}"

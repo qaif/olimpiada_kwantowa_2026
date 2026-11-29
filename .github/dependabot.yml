@@ -37,6 +37,11 @@ updates:
       # Wpis znika razem z podbiciem Pyodide w notebook-lab (wtedy obie strony naraz).
       - dependency-name: numpy
         versions: [">=2.5"]
+      # sentry-sdk 3.x (29.11.2026): strumieniowe spany i nowe opcje zbierania danych zmieniają to,
+      # na czym stoi filtr danych osobowych (apps.monitoring.scrubbing) – migracja 2.x→3.x to osobne
+      # zadanie z GlitchTipem, a nie PR z podbiciem (komentarz przy pinie w backend/pyproject.toml).
+      - dependency-name: sentry-sdk
+        versions: [">=3"]
     groups:
       backend-python:
         applies-to: version-updates
