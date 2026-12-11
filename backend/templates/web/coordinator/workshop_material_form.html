@@ -33,7 +33,8 @@
   {% else %}
     {% if editing %}
       <p class="hint">{{ material.get_kind_display|capfirst }}{% if material.format_label %}, {{ material.format_label }}{% endif %}{% if material.size_bytes %}, {{ material.size_bytes|filesizeformat }}{% endif %}.
-        {% if material.status == "ready" %}<a href="{% url 'web:coordinator-workshop-material-preview' material.pk %}" target="_blank" rel="noopener">Podgląd</a> (nie liczy się do statystyk).{% endif %}</p>
+        {% if material.status == "ready" %}<a href="{% url 'web:coordinator-workshop-material-preview' material.pk %}" target="_blank" rel="noopener">Podgląd</a> (nie liczy się do statystyk).{% endif %}
+        {% if material.serves_as_page %}{% if material.is_visible %}<a href="{% url 'web:workshop-material-page' material.pk %}" target="_blank" rel="noopener noreferrer">Otwórz jako stronę</a> – tak, jak zobaczy ją uczestnik.{% else %}Jako strona otworzy się po publikacji.{% endif %}{% endif %}</p>
     {% endif %}
     <form method="post" class="form form--wide" novalidate
           {% if not editing %}

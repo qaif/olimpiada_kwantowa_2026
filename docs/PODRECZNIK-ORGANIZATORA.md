@@ -819,8 +819,9 @@ w **odizolowanej piaskownicy**: jej skrypty nie widzą konta uczestnika, ciastec
 przeglądarki i nie łączą się z internetem. Działa więc tylko plik **samodzielny** — skrypty, style
 i obrazki (np. `data:`) w środku pliku; to, co plik wczytuje z sieci (biblioteka z CDN-u, czcionka
 Google, obrazek spod adresu), się nie wczyta. Formularze w stronie nie wysyłają się. Sprawdź stronę po
-publikacji („Otwórz” na `/warsztaty/materialy/`) — „Podgląd” w panelu pokazuje kod, także dla szkicu.
-Otwarcie strony liczy się jako wyświetlenie.
+publikacji przyciskiem **„Otwórz jako stronę”** na liście materiałów w panelu (albo w „Zmień”) —
+„Podgląd” pokazuje kod, także dla szkicu. Otwarcie strony przez uczestnika liczy się jako wyświetlenie,
+przez koordynatora — nie.
 
 Na liście w każdym wierszu: strzałki **↑ ↓** (kolejność w obrębie warsztatu), **Podgląd** (otwiera
 materiał także jako szkic; nie liczy się do statystyk), **Zmień** (tytuł, opis, warsztat, publikacja —

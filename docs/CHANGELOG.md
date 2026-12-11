@@ -12,6 +12,14 @@ podsekcją `### <tytuł>` wydania `## v<x.y.z> – <data tagu> – <opis tagu>`.
 Pełny opis każdej funkcji: [`../README.md`](../README.md). Stan prac i dług techniczny:
 [`BACKLOG.md`](BACKLOG.md).
 
+## v0.60.1 – 2026-12-11 – „Otwórz jako stronę” w panelu koordynatora (WM-HTML-01)
+
+- Lista materiałów w panelu (`/coordinator/workshops/materials/`) i formularz „Zmień” mają przycisk
+  **„Otwórz jako stronę”** przy opublikowanym pliku HTML oznaczonym jako strona – dotąd koordynator
+  widział w panelu wyłącznie „Podgląd” z kodem, a uruchomioną aplikację tylko na stronie uczestnika.
+  Przy szkicu formularz mówi, że strona otworzy się po publikacji. Otwarcie przez koordynatora nie
+  liczy się do statystyk (jak dotąd). Test: `test_coordinator_panel_links_to_the_running_page`.
+
 ## v0.60.0 – 2026-12-11 – Materiały z warsztatów: plik HTML jako interaktywna strona (WM-HTML-01)
 
 ### Plik HTML jako interaktywna strona w piaskownicy

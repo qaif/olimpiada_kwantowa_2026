@@ -51,6 +51,10 @@
                 {% if material.status == status.READY %}
                   <a class="btn btn--ghost btn--small" href="{% url 'web:coordinator-workshop-material-preview' material.pk %}" target="_blank" rel="noopener">Podgląd</a>
                 {% endif %}
+                {% if material.serves_as_page and material.is_visible %}
+                  {# WM-HTML-01: podgląd pokazuje kod, a uruchomioną aplikację – strona w piaskownicy (koordynator nie liczy się do statystyk). #}
+                  <a class="btn btn--ghost btn--small" href="{% url 'web:workshop-material-page' material.pk %}" target="_blank" rel="noopener noreferrer">Otwórz jako stronę</a>
+                {% endif %}
                 <a class="btn btn--ghost btn--small" href="{% url 'web:coordinator-workshop-material-edit' material.pk %}">Zmień</a>
                 {% if material.status != status.REJECTED %}
                   <form method="post" class="inline">
