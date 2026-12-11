@@ -33,11 +33,14 @@ edycji. Ten sam wybór zrobiła obecność na warsztatach.
 **Plik leży w prywatnym buckecie** (``submissions``, prefiks ``workshop-materials/``) i nigdy nie
 ma adresu bez podpisu. Przeglądarka dostaje wyłącznie krótkotrwały adres podpisany przez widok,
 który wcześniej sprawdził, czy konto należy do tego konkursu (``apps.workshop_materials.access``).
+Wyjątek to plik HTML oznaczony jako strona (``render_as_page``, WM-HTML-01): jego bajty podaje
+aplikacja – za tymi samymi bramkami – w piaskownicy CSP (``apps.workshop_materials.page``).
 """
 
 from __future__ import annotations
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -46,7 +49,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.cms.workshops import WORKSHOP_KEY_LENGTH
 from apps.competitions.scoping import competition_scoped_manager
 
-from .formats import ALL_FORMATS, with_charset
+from .formats import ALL_FORMATS, PAGE_FORMAT, with_charset
 
 #: Przełącznik konkursu, za którym stoi cała funkcja (``apps.tenancy.models.FEATURE_DEFAULTS``).
 #: Stała, a nie napis powtórzony w każdym widoku – ta sama zasada, co ``apps.forum.models.FORUM_FLAG``.
@@ -119,6 +122,10 @@ class WorkshopMaterial(models.Model):
     status_note = models.CharField("uwaga", max_length=300, blank=True)
     position = models.PositiveIntegerField("kolejność", default=0)
     is_published = models.BooleanField("opublikowany", default=False)
+    #: Plik HTML otwierany przez uczestnika jako **strona** w piaskownicy, a nie kod do pobrania
+    #: (WM-HTML-01, ``apps.workshop_materials.page``). Wyłącznie ``kind=file`` z ``file_format=html``
+    #: – pilnuje tego ``clean`` i formularz koordynatora (pole tylko przy takim materiale).
+    render_as_page = models.BooleanField("pokaż jako interaktywną stronę", default=False)
     #: Liczba wyświetleń (otwarcie odtwarzacza, pobranie pliku, przejście pod odnośnik). Zwykły
     #: licznik, bez żadnej informacji o tym, kto – do tego jest ``WorkshopMaterialViewer``.
     view_count = models.PositiveIntegerField("wyświetlenia", default=0)
@@ -165,6 +172,22 @@ class WorkshopMaterial(models.Model):
     def has_object(self) -> bool:
         return self.kind != MaterialKind.LINK and bool(self.object_key)
 
+    @property
+    def can_render_as_page(self) -> bool:
+        """Czy materiał **może** być stroną: plik HTML (format rozpoznany po treści)."""
+        return self.kind == MaterialKind.FILE and self.file_format == PAGE_FORMAT
+
+    @property
+    def serves_as_page(self) -> bool:
+        """Czy uczestnik otwiera materiał jako stronę (WM-HTML-01). Flaga sama nie wystarcza."""
+        return self.render_as_page and self.can_render_as_page
+
+    def clean(self):
+        super().clean()
+        if self.render_as_page and not self.can_render_as_page:
+            message = "Jako interaktywną stronę można pokazać wyłącznie plik HTML."
+            raise ValidationError({"render_as_page": ValidationError(message, code="not_html")})
+
     # --- plik ------------------------------------------------------------------------------------
 
     @property
@@ -173,6 +196,8 @@ class WorkshopMaterial(models.Model):
 
     @property
     def format_label(self) -> str:
+        if self.serves_as_page:
+            return "Strona interaktywna (HTML)"
         fmt = self.format
         return fmt.label if fmt is not None else ""
 

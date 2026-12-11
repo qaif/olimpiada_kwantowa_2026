@@ -58,3 +58,21 @@
   padding: 0.25rem 0.5rem;
   border: 1px solid currentColor;
 }
+
+/* -------------------------------------------------------------------------------------------------
+   Plik HTML jako interaktywna strona (WM-HTML-01): ramka ``<iframe sandbox>`` na całą szerokość
+   kolumny. Wysokość z okna, nie z treści – dokument w piaskownicy ma inny origin, więc strona
+   materiału nie zmierzy jego wysokości (i nie ma po co: „Otwórz” daje całą kartę). Białe tło
+   ramki niezależnie od motywu: aplikacja autora zwykle zakłada jasne tło przeglądarki.
+   ------------------------------------------------------------------------------------------------ */
+
+.workshop-page {
+  display: block;
+  width: 100%;
+  height: 80vh;
+  min-height: 30rem;
+  margin: 0 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}

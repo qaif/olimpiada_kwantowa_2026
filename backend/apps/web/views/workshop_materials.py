@@ -1,6 +1,6 @@
-"""„Materiały z warsztatów” dla zalogowanych – lista, odtwarzacz i pobranie.
+"""„Materiały z warsztatów” dla zalogowanych – lista, odtwarzacz, pobranie i strona HTML.
 
-Trzy adresy pod ``/warsztaty/materialy/``, bo tam szuka ich czytelnik: strona „Warsztaty”
+Cztery adresy pod ``/warsztaty/materialy/``, bo tam szuka ich czytelnik: strona „Warsztaty”
 (``/warsztaty/``) jest treścią Wagtaila, a te widoki stoją w urlconfie **przed** drzewem stron
 (``config/urls.py``), więc podstrona o slugu ``materialy`` w ``/cms/`` nie przykryje ich
 i nie zostanie przez nie przykryta po cichu – zawsze wygrywa aplikacja.
@@ -14,7 +14,12 @@ i nie zostanie przez nie przykryta po cichu – zawsze wygrywa aplikacja.
   serwera (``apps.workshop_materials.preview``, WM-FMT-01) – za tymi samymi bramkami, co pobranie,
   i liczony jako wyświetlenie,
 - ``/warsztaty/materialy/<id>/pobierz/`` – plik: przekierowanie na adres podpisany na pięć minut;
-  odnośnik: przekierowanie pod adres podany przez koordynatora. Tu liczy się wyświetlenie.
+  odnośnik: przekierowanie pod adres podany przez koordynatora. Tu liczy się wyświetlenie,
+- ``/warsztaty/materialy/<id>/strona/`` – wyłącznie plik HTML oznaczony przez koordynatora jako
+  interaktywna strona (``render_as_page``, WM-HTML-01): bajty pliku z nagłówkami piaskownicy
+  (``apps.workshop_materials.page``). Otwiera ją przycisk „Otwórz” (nowa karta) i ramka
+  ``<iframe sandbox>`` na stronie materiału. Każde otwarcie liczy się jako wyświetlenie. Każdy inny
+  materiał (także HTML bez oznaczenia) → 404, czyli zachowanie sprzed WM-HTML-01.
 
 Bramki (``MaterialsAccessMixin``), w tej kolejności:
 
@@ -41,9 +46,11 @@ from django.views.generic import View
 
 from apps.accounts.models import CompetitionRole
 from apps.accounts.services import has_role
+from apps.web.middleware import CSP_FRAME_SOURCES_ATTR
 from apps.workshop_materials import services
 from apps.workshop_materials.access import can_view, feature_enabled
 from apps.workshop_materials.models import MaterialKind
+from apps.workshop_materials.page import SANDBOX_FLAGS, page_response
 from apps.workshop_materials.preview import build_preview
 from apps.workshop_materials.stats import record_view
 from apps.workshop_materials.storage import get_material_storage
@@ -101,9 +108,15 @@ class WorkshopMaterialDetailView(MaterialsAccessMixin, View):
         material = self._material(pk)
         video_url = ""
         preview = None
+        page_url = ""
         if material.kind == MaterialKind.VIDEO:
             video_url = signed_url(material, get_material_storage())
             self._count(material)
+        elif material.serves_as_page:
+            # Strona w ramce: wyświetlenie policzy jej własne żądanie (``WorkshopMaterialPageView``),
+            # a ``frame-src`` tej odpowiedzi dostaje dokładnie jej adres – nie ``'self'``.
+            page_url = reverse("web:workshop-material-page", args=[material.pk])
+            setattr(request, CSP_FRAME_SOURCES_ATTR, (request.build_absolute_uri(page_url),))
         elif material.kind == MaterialKind.FILE:
             preview = build_preview(material, get_material_storage())
             if preview is not None and preview.shown:
@@ -114,16 +127,20 @@ class WorkshopMaterialDetailView(MaterialsAccessMixin, View):
             video_url=video_url,
             preview=preview,
             download_url=reverse("web:workshop-material-open", args=[material.pk]),
+            page_url=page_url,
         )
         return TemplateResponse(request, DETAIL_TEMPLATE, context)
 
 
-def detail_context(request, material, *, video_url: str = "", preview=None, download_url: str = "") -> dict:
+def detail_context(
+    request, material, *, video_url: str = "", preview=None, download_url: str = "", page_url: str = ""
+) -> dict:
     """Kontekst strony materiału – wspólny dla widza i podglądu koordynatora.
 
     ``download_url`` jest parametrem, bo u widza prowadzi przez ``workshop-material-open`` (licznik
     i bramki), a u koordynatora – wprost na krótko podpisany adres (materiał bywa szkicem, którego
-    ``workshop-material-open`` nie wyda).
+    ``workshop-material-open`` nie wyda). Z tego samego powodu ``page_url`` (strona HTML w ramce,
+    WM-HTML-01) podaje wyłącznie widok uczestnika – podgląd koordynatora pokazuje kod.
     """
     group = services.grouped(request.competition, [material], include_empty=False)
     workshop = (group[0] or group[1])[0]
@@ -133,6 +150,8 @@ def detail_context(request, material, *, video_url: str = "", preview=None, down
         "video_url": video_url,
         "preview": preview,
         "download_url": download_url,
+        "page_url": page_url,
+        "sandbox_flags": SANDBOX_FLAGS,
         "kinds": MaterialKind,
     }
 
@@ -154,3 +173,21 @@ class WorkshopMaterialOpenView(MaterialsAccessMixin, View):
             target = signed_url(material, get_material_storage())
         self._count(material)
         return HttpResponseRedirect(target)
+
+
+class WorkshopMaterialPageView(MaterialsAccessMixin, View):
+    """``GET /warsztaty/materialy/<id>/strona/`` – plik HTML jako strona w piaskownicy (WM-HTML-01).
+
+    Bramki te same co pobranie (``MaterialsAccessMixin`` + ``visible_materials``), a do tego
+    materiał musi być oznaczonym plikiem HTML (``serves_as_page``) – inaczej 404. Nagłówki
+    i uzasadnienie: ``apps.workshop_materials.page``.
+    """
+
+    def get(self, request, pk: int):
+        material = self._material(pk)
+        if not material.serves_as_page:
+            raise Http404("Ten materiał nie jest stroną.")
+        response = page_response(material, get_material_storage())
+        if response.status_code == 200:
+            self._count(material)
+        return response

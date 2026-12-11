@@ -29,6 +29,11 @@ urlpatterns = [
         viewer.WorkshopMaterialOpenView.as_view(),
         name="workshop-material-open",
     ),
+    path(
+        "warsztaty/materialy/<int:pk>/strona/",
+        viewer.WorkshopMaterialPageView.as_view(),
+        name="workshop-material-page",
+    ),
     # --- panel koordynatora -------------------------------------------------------------------
     path(
         "coordinator/workshops/materials/",

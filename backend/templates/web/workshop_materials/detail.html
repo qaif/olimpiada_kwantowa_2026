@@ -17,6 +17,12 @@
   z autoescape. Formuły ``$…$`` rysuje KaTeX z plików statycznych TR-01 (skrypty ``defer`` z nonce,
   tylko gdy jest podgląd Markdownu). ``download_url`` podaje widok – u widza przez
   ``workshop-material-open``, u koordynatora wprost na podpis.
+
+  Plik HTML jako interaktywna strona (WM-HTML-01, ``apps.workshop_materials.page``): ``page_url``
+  podaje wyłącznie widok uczestnika. Strona **nigdy** nie trafia do DOM-u tej strony – jest
+  w ``<iframe sandbox>`` z tymi samymi flagami, co CSP ``sandbox`` jej odpowiedzi (bez
+  ``allow-same-origin``), a „Otwórz” otwiera ją w nowej karcie z ``rel="noopener noreferrer"``.
+  ``frame-src`` tej odpowiedzi dostaje dokładnie adres strony (``CSP_FRAME_SOURCES_ATTR``).
 {% endcomment %}
 {% block title %}{% blocktranslate trimmed with title=material.title %}{{ title }} – Materiały z warsztatów{% endblocktranslate %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/workshop-materials.css' %}">{% if preview.kind == "markdown" %}
@@ -48,7 +54,21 @@
   <div class="section prose"><p>{{ material.description|linebreaksbr }}</p></div>
 {% endif %}
 
-{% if material.kind == kinds.FILE %}
+{% if material.kind == kinds.FILE and page_url %}
+  <p>
+    <a class="btn btn--primary" href="{{ page_url }}" target="_blank" rel="noopener noreferrer">{% translate "Otwórz" %}<span class="visually-hidden"> {% translate "(w nowej karcie)" %}</span></a>
+    <a class="btn btn--secondary" href="{{ download_url }}">{% blocktranslate trimmed with size=material.size_bytes|filesizeformat %}Pobierz plik HTML ({{ size }}){% endblocktranslate %}</a>
+  </p>
+  <section class="section" aria-labelledby="strona-materialu">
+    <h2 id="strona-materialu">{% translate "Strona interaktywna" %}</h2>
+    <iframe class="workshop-page" src="{{ page_url }}" sandbox="{{ sandbox_flags }}" referrerpolicy="no-referrer"
+            loading="lazy" title="{{ material.title }}"></iframe>
+    <p class="hint">{% blocktranslate trimmed %}
+      Strona działa w odizolowanej ramce: nie ma dostępu do Twojego konta ani do internetu. Na całym
+      ekranie otworzysz ją przyciskiem „Otwórz”.
+    {% endblocktranslate %}</p>
+  </section>
+{% elif material.kind == kinds.FILE %}
   <p><a class="btn btn--primary" href="{{ download_url }}">{% if material.format.inline %}{% translate "Otwórz" %}{% else %}{% translate "Pobierz" %}{% endif %} ({{ material.format_label }}, {{ material.size_bytes|filesizeformat }})</a></p>
   {% if material.format.macros %}
     <p class="hint">{% blocktranslate trimmed %}

@@ -5,7 +5,9 @@
   materiały. Na tej stronie **nie ma** żadnego adresu pliku: film otwiera się na stronie materiału
   (tam powstaje podpisany adres), plik i odnośnik idą przez ``workshop-material-open``, który liczy
   wyświetlenie i dopiero wtedy przekierowuje. Plik z podglądem (Markdown, tekst, kod – WM-FMT-01)
-  ma dwa przyciski: „Zobacz” (strona materiału z podglądem) i „Pobierz”.
+  ma dwa przyciski: „Zobacz” (strona materiału z podglądem) i „Pobierz”. Plik HTML oznaczony jako
+  interaktywna strona (WM-HTML-01) – „Otwórz” (strona w piaskownicy, nowa karta) i „Zobacz” (strona
+  materiału z ramką); nie jest wtedy „HTML-em jako kod”.
 {% endcomment %}
 {% block title %}{% translate "Materiały z warsztatów" %}{% endblock %}
 {% block description %}{% translate "Nagrania i materiały z warsztatów olimpiady – dla zalogowanych uczestników i opiekunów." %}{% endblock %}
@@ -35,6 +37,9 @@
             <p>
               {% if material.kind == kinds.VIDEO %}
                 <a class="btn btn--primary" href="{% url 'web:workshop-material' material.pk %}">{% translate "Obejrzyj" %}<span class="visually-hidden">: {{ material.title }}</span></a>
+              {% elif material.serves_as_page %}
+                <a class="btn btn--primary" href="{% url 'web:workshop-material-page' material.pk %}" target="_blank" rel="noopener noreferrer">{% translate "Otwórz" %}<span class="visually-hidden">: {{ material.title }} {% translate "(w nowej karcie)" %}</span></a>
+                <a class="btn btn--secondary" href="{% url 'web:workshop-material' material.pk %}">{% translate "Zobacz" %}<span class="visually-hidden">: {{ material.title }}</span></a>
               {% elif material.kind == kinds.FILE and material.format.preview %}
                 <a class="btn btn--primary" href="{% url 'web:workshop-material' material.pk %}">{% translate "Zobacz" %}<span class="visually-hidden">: {{ material.title }}</span></a>
                 <a class="btn btn--secondary" href="{% url 'web:workshop-material-open' material.pk %}">{% translate "Pobierz" %}<span class="visually-hidden">: {{ material.title }}</span></a>

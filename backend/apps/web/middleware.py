@@ -33,7 +33,11 @@ Decyzje (T-08, „Wymagania bezpieczeństwa”):
   (w devie storage jest lokalny i wpada w ``'self'``, więc problem nie byłby widoczny),
 - ``frame-src`` to zamknięta lista dostawców osadzeń (``EmbedBlock``): YouTube i Vimeo, dokładnie
   te same, na które zawężony jest ``WAGTAILEMBEDS_FINDERS``. Nagłówek i finder muszą wymieniać
-  te same hosty – finder decyduje, co redaktor może wstawić, CSP, co przeglądarka wykona,
+  te same hosty – finder decyduje, co redaktor może wstawić, CSP, co przeglądarka wykona.
+  Jedyny dodatek per żądanie: widok, który osadza **własną** stronę serwisu w ``<iframe>``
+  (strona materiału z warsztatów z aplikacją HTML w piaskownicy, WM-HTML-01), wpisuje jej pełny
+  adres do ``request._csp_frame_sources`` (``CSP_FRAME_SOURCES_ATTR``) – i tylko ten adres
+  (ze ścieżką) dochodzi do ``frame-src`` tej jednej odpowiedzi. ``'self'`` nie dochodzi nigdy,
 - ``object-src 'none'``, ``base-uri 'self'``, ``frame-ancestors 'none'`` – standardowa domknięta baza,
 - hosty **Google Analytics 4** dochodzą do ``script-src``, ``connect-src`` i ``img-src``
   **warunkowo**: tylko wtedy, gdy organizator wpisał identyfikator ``G-…`` w ``/cms/``
@@ -78,6 +82,10 @@ SCRIPT_CDN_SOURCES = ("https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"
 STYLE_CDN_SOURCES = ("https://cdn.jsdelivr.net",)
 
 NONCE_BYTES = 16
+
+#: Atrybut żądania z adresami (pełnymi, ze ścieżką), które ta jedna odpowiedź może osadzić w ramce
+#: obok ``EMBED_FRAME_SOURCES`` – patrz docstring modułu (``frame-src``). Ustawia go widok.
+CSP_FRAME_SOURCES_ATTR = "_csp_frame_sources"
 
 #: Hosty ramek dla ``EmbedBlock``. Muszą odpowiadać ``WAGTAILEMBEDS_FINDERS`` z ``settings/base.py``:
 #: oEmbed YouTube'a zwraca ``<iframe src="https://www.youtube.com/embed/…">`` (albo wariant
@@ -210,7 +218,9 @@ def error_tracking_connect_sources() -> tuple[str, ...]:
     return connect_sources()
 
 
-def build_policy(nonce: str, *, analytics: bool = False, theme_assets: bool = False) -> str:
+def build_policy(
+    nonce: str, *, analytics: bool = False, theme_assets: bool = False, frame_sources: tuple[str, ...] = ()
+) -> str:
     """Buduje treść polityki dla jednego żądania (nonce jest jednorazowy).
 
     ``analytics`` dokłada hosty Google Analytics 4 – i tylko wtedy, gdy organizator wpisał
@@ -221,6 +231,9 @@ def build_policy(nonce: str, *, analytics: bool = False, theme_assets: bool = Fa
     na stronie, która dołącza arkusze motywu (``tokens.css``/``theme.css`` i kroje ``woff2`` leżą
     w buckecie, THEME-01 § 4). Ten sam origin jest już w ``img-src``; ``script-src`` nie zmienia się
     nigdy. Strona bez motywu (Konkurs #1) dostaje politykę co do bajtu dawną.
+
+    ``frame_sources`` dokłada do ``frame-src`` adresy stron serwisu osadzanych przez **ten** widok
+    (``CSP_FRAME_SOURCES_ATTR``). Puste (domyślnie) – polityka co do bajtu dawna.
     """
     # Kolejność jest istotna dla starych przeglądarek: nonce i hosty muszą stać przed
     # 'strict-dynamic', bo CSP2 po prostu pominie nieznane słowo kluczowe i użyje reszty listy.
@@ -257,7 +270,7 @@ def build_policy(nonce: str, *, analytics: bool = False, theme_assets: bool = Fa
         f"script-src {' '.join(script_src)}",
         f"connect-src {connect_sources}",
         # Zamknięta lista dostawców osadzeń – ta sama, na którą zawężony jest WAGTAILEMBEDS_FINDERS.
-        f"frame-src {' '.join(EMBED_FRAME_SOURCES)}",
+        f"frame-src {' '.join((*EMBED_FRAME_SOURCES, *frame_sources))}",
         # pdf.js uruchamia worker; przy CDN cross-origin robi to przez blob: (fallback biblioteki).
         "worker-src 'self' blob:",
     ]
@@ -425,5 +438,6 @@ class ContentSecurityPolicyMiddleware:
                     analytics=analytics_enabled_for_request(request),
                     # Ustawia ``{% theme_head %}`` (apps.themes) – tylko gdy strona dołączyła motyw.
                     theme_assets=getattr(request, "_theme_assets_used", False),
+                    frame_sources=tuple(getattr(request, CSP_FRAME_SOURCES_ATTR, ())),
                 )
         return response
