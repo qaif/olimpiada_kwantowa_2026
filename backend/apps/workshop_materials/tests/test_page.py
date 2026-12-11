@@ -309,3 +309,18 @@ def test_proxy_adds_no_csp_or_frame_options_to_app_responses(parts, blocks):
         site = re.search(r"^\{\$SITE_DOMAIN\} \{\n(.*?)\n\}$", text, re.S | re.M).group(1)
         for header in ("Content-Security-Policy", "X-Frame-Options", "Cross-Origin-Opener-Policy"):
             assert header not in site
+
+
+def test_coordinator_panel_links_to_the_running_page(coordinator_client, ready):
+    """Podgląd koordynatora pokazuje kod – uruchomioną aplikację otwiera „Otwórz jako stronę”."""
+    page = html_material(ready)
+    code = html_material(ready, render_as_page=False, index=1)
+    draft = html_material(ready, published=False, index=1)
+    listing = coordinator_client.get(COORDINATOR).content.decode()
+    assert listing.count("Otwórz jako stronę") == 1
+    assert page_url(page) in listing
+    assert page_url(code) not in listing and page_url(draft) not in listing
+    form = coordinator_client.get(f"{COORDINATOR}{page.pk}/edit/").content.decode()
+    assert page_url(page) in form
+    draft_form = coordinator_client.get(f"{COORDINATOR}{draft.pk}/edit/").content.decode()
+    assert page_url(draft) not in draft_form and "otworzy się po publikacji" in draft_form
