@@ -24,7 +24,11 @@ Ta sama reguła obejmuje dwie rodziny dodane w WM-FMT-01 (``docs/tasks/WM-FMT-01
   nie są poprawnym UTF-8). Dla CSV, TSV i TXT przyjmujemy też UTF-16 z BOM-em i tekst 8-bitowy
   (Windows-1250 z polskiego Excela – ``detect_text_encoding``); kodowanie trafia do
   ``WorkshopMaterial.charset``. Wszystkie teksty – także ``html`` i ``svg`` – są serwowane jako
-  ``text/plain`` w załączniku (``inline=False``), nigdy jako strona albo obraz.
+  ``text/plain`` w załączniku (``inline=False``), nigdy jako strona albo obraz. **Jeden wyjątek**
+  (WM-HTML-01): plik ``html``, który koordynator oznaczył „Pokaż jako interaktywną stronę”
+  (``WorkshopMaterial.render_as_page``), uczestnik otwiera jako stronę – ale nie spod podpisanego
+  adresu magazynu, tylko przez osobny widok z CSP ``sandbox`` bez ``allow-same-origin``
+  (``apps.workshop_materials.page``). Pobranie tego pliku zostaje ``text/plain`` w załączniku.
 
 **Makra** (``docm``, ``xlsm``, ``pptm``…, a także stare ``doc``/``xls``/``ppt``) są przyjmowane –
 decyzja organizatora z 9.10.2026 („nie zawężaj listy, co najwyżej ją rozszerz”). Plik i tak idzie
@@ -265,7 +269,9 @@ _TEXT = [
 ]
 
 #: Kod. ``html``, ``css`` i ``svg`` są tu **kodem do pobrania** – nigdy stroną ani obrazem
-#: (``text/plain`` + ``attachment``, patrz docstring modułu). Notatnik ``ipynb`` – osobna rodzina, niżej.
+#: (``text/plain`` + ``attachment``, patrz docstring modułu). Wyjątek: ``html`` oznaczony jako strona
+#: (``PAGE_FORMAT``, WM-HTML-01) – i to wyłącznie przez widok z piaskownicą, nie przez magazyn.
+#: Notatnik ``ipynb`` – osobna rodzina, niżej.
 _CODE = [
     _text("py", "Python (PY)", GROUP_CODE),
     _text("c", "C", GROUP_CODE),
@@ -311,6 +317,11 @@ FILE_FORMATS: dict[str, Format] = {
     "jpg": Format("jpg", "jpg", "image/jpeg", "Obraz JPG", inline=True, group=GROUP_IMAGES),
     "zip": Format("zip", "zip", "application/zip", "Archiwum ZIP", group=GROUP_ARCHIVES),
 }
+
+#: Jedyny format, który koordynator może oznaczyć „Pokaż jako interaktywną stronę”
+#: (``WorkshopMaterial.render_as_page``, WM-HTML-01). SVG świadomie nie: obrazek nie potrzebuje
+#: skryptów, a podgląd kodu SVG już jest.
+PAGE_FORMAT = "html"
 
 #: Różne nazwy tego samego formatu – nazwa u pobierającego ma jedną postać.
 EXTENSION_ALIASES = {"jpeg": "jpg", "markdown": "md", "htm": "html"}

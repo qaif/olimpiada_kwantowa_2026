@@ -533,6 +533,10 @@ konkursu. Jeśli strony nie ma („nie znaleziono”), ten konkurs nie udostępn
   ekran. Filmu nie da się pobrać przyciskiem; jeśli odtwarzanie zatrzyma się po dłuższej przerwie
   (ponad dwie godziny), **odśwież stronę**.
 - **Plik** (PDF, prezentacja, notatnik) otwiera się albo pobiera przyciskiem „Otwórz” / „Pobierz”.
+- **Strona interaktywna** (np. symulacja od prowadzącego) otwiera się przyciskiem „Otwórz” w nowej
+  karcie; na stronie materiału („Zobacz”) działa też w ramce. Strona jest odizolowana od serwisu:
+  nie ma dostępu do Twojego konta ani do internetu, a to, co w niej zrobisz, nie zapisuje się po
+  zamknięciu karty.
 - **Odnośnik** prowadzi do nagrania w innym serwisie.
 
 Materiały są przeznaczone **wyłącznie dla uczestników olimpiady** — nie nagrywaj ich i nie udostępniaj

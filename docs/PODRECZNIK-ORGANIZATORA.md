@@ -810,6 +810,18 @@ nie otwiera ich jako strony ani obrazka), a pliki Markdown, tekstowe i z kodem d
 „Zobacz” i „Pobierz”. Podgląd koordynatora („Podgląd” na liście) pokazuje tę samą stronę także dla szkicu.
 Większy plik ma tylko „Pobierz”.
 
+**Plik HTML jako interaktywna strona** (od 12.2026, WM-HTML-01). Samodzielną aplikację HTML od
+prowadzącego (np. symulację albo laboratorium w jednym pliku) możesz pokazać uczestnikom jako
+**stronę**, a nie kod: wgraj plik, a potem w **„Zmień”** zaznacz **„Pokaż jako interaktywną stronę”**
+(pole jest tylko przy pliku HTML). Uczestnik dostaje wtedy przycisk **„Otwórz”** (strona w nowej
+karcie) i ramkę ze stroną na stronie materiału; „HTML jako kod” znika z listy. Strona działa
+w **odizolowanej piaskownicy**: jej skrypty nie widzą konta uczestnika, ciasteczek ani pamięci
+przeglądarki i nie łączą się z internetem. Działa więc tylko plik **samodzielny** — skrypty, style
+i obrazki (np. `data:`) w środku pliku; to, co plik wczytuje z sieci (biblioteka z CDN-u, czcionka
+Google, obrazek spod adresu), się nie wczyta. Formularze w stronie nie wysyłają się. Sprawdź stronę po
+publikacji („Otwórz” na `/warsztaty/materialy/`) — „Podgląd” w panelu pokazuje kod, także dla szkicu.
+Otwarcie strony liczy się jako wyświetlenie.
+
 Na liście w każdym wierszu: strzałki **↑ ↓** (kolejność w obrębie warsztatu), **Podgląd** (otwiera
 materiał także jako szkic; nie liczy się do statystyk), **Zmień** (tytuł, opis, warsztat, publikacja —
 **pliku nie podmienisz**: dodaj nowy materiał i usuń stary), **Opublikuj / Zdejmij** i **Usuń** (kasuje

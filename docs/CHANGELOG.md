@@ -12,6 +12,29 @@ podsekcją `### <tytuł>` wydania `## v<x.y.z> – <data tagu> – <opis tagu>`.
 Pełny opis każdej funkcji: [`../README.md`](../README.md). Stan prac i dług techniczny:
 [`BACKLOG.md`](BACKLOG.md).
 
+## v0.60.0 – 2026-12-11 – Materiały z warsztatów: plik HTML jako interaktywna strona (WM-HTML-01)
+
+### Plik HTML jako interaktywna strona w piaskownicy
+
+- Koordynator może w „Zmień” oznaczyć wgrany **plik HTML** jako „Pokaż jako interaktywną stronę”
+  (nowe pole `WorkshopMaterial.render_as_page`, migracja `workshop_materials.0003`, domyślnie
+  wyłączone; pole tylko przy pliku HTML, `clean()` odrzuca je dla innych formatów). Uczestnik dostaje
+  „Otwórz” (strona w nowej karcie) i ramkę `<iframe sandbox>` na stronie materiału zamiast „HTML jako
+  kod”. Pobranie pliku zostaje `text/plain` w załączniku.
+- Nowy adres `/warsztaty/materialy/<id>/strona/` (`web:workshop-material-page`): te same bramki co
+  pobranie, 404 dla materiału bez oznaczenia. Odpowiedź ma **jedną** politykę CSP z `sandbox
+  allow-scripts allow-modals allow-popups allow-downloads` **bez** `allow-same-origin` (origin
+  nieprzezroczysty – bez ciasteczek, pamięci i żądań z originem serwisu), `default-src 'none'`,
+  `connect-src 'none'`, `frame-ancestors 'self'`, oraz `X-Frame-Options: SAMEORIGIN`, `nosniff`,
+  `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`, CORP `same-origin`, COOP
+  `unsafe-none`, bez `Content-Disposition`. Middleware CSP i `X-Frame-Options` nie nadpisują
+  istniejących nagłówków; Caddy nie dokłada aplikacji CSP ani `X-Frame-Options` (test pilnuje obu
+  plików proxy, konfiguracji proxy nie zmieniono).
+- `build_policy` dostaje `frame_sources`: strona materiału dopuszcza w `frame-src` dokładnie adres
+  swojej strony (`request._csp_frame_sources`); pozostałe strony mają politykę co do bajtu dawną.
+- Dokumentacja: `docs/tasks/WM-HTML-01.md`, WM-FMT-01 § 3 (wyjątek), PODRĘCZNIK-ORGANIZATORA § 4.11,
+  PODRĘCZNIK-UCZESTNIKA (materiały z warsztatów).
+
 ## [Unreleased] – Aktualizacja wszystkich zależności Pythona
 
 - Wszystkie cztery manifesty na najnowszych wydaniach z 29.11.2026: `backend/uv.lock` (52 pakiety

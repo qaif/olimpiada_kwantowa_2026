@@ -11,6 +11,10 @@ wspólne, a różni się wyłącznie to, skąd bierze się treść:
 - **edycja** – wyłącznie pola opisowe i warsztat; plik podmienia się, dodając nowy materiał.
   Podmiana treści pod tym samym wierszem oznaczałaby, że materiał opublikowany zmienia się
   u widzów bez ponownego sprawdzenia – a tak nowy plik przechodzi całą drogę od początku.
+  Przy pliku HTML edycja ma jeszcze pole „Pokaż jako interaktywną stronę” (``render_as_page``,
+  WM-HTML-01). Tylko tam: format jest znany dopiero po sprawdzeniu treści (krok „zakończ
+  wgrywanie”), więc nowy materiał tego pola nie ma, a przy innym formacie pole znika z formularza
+  – wartość wysłana mimo to nie ma do czego trafić. Drugą bramką jest ``WorkshopMaterial.clean``.
 
 Konkursu nie ma w polach i mieć nie może – materiał należy do konkursu **z żądania** (ta sama zasada,
 co przy plakatach). Warsztat jest listą wyboru z harmonogramu tego konkursu: klucz spoza listy
@@ -60,12 +64,13 @@ class MaterialForm(forms.ModelForm):
 
     class Meta:
         model = WorkshopMaterial
-        fields = ("title", "description", "url", "is_published")
+        fields = ("title", "description", "url", "is_published", "render_as_page")
         labels = {
             "title": "Tytuł",
             "description": "Opis (opcjonalnie)",
             "url": "Adres odnośnika",
             "is_published": "Opublikowany – widoczny po zalogowaniu na stronie /warsztaty/materialy/",
+            "render_as_page": "Pokaż jako interaktywną stronę",
         }
         help_texts = {
             "title": "Np. „Nagranie zajęć” albo „Slajdy z wykładu”.",
@@ -74,6 +79,13 @@ class MaterialForm(forms.ModelForm):
                 "Tylko dla rodzaju „odnośnik”, np. nagranie niepubliczne w serwisie wideo. Adres musi "
                 "zaczynać się od https://. Uwaga: odnośnik zna każdy, kto go dostanie – serwis wymaga "
                 "logowania tylko do tego, żeby go zobaczyć."
+            ),
+            "render_as_page": (
+                "Uczestnik otworzy plik HTML jednym kliknięciem jako stronę (np. aplikację od "
+                "prowadzącego), zamiast pobierać go jako kod. Strona działa w odizolowanej piaskownicy: "
+                "jej skrypty nie mają dostępu do konta uczestnika, ciasteczek ani pamięci przeglądarki "
+                "i nie połączą się z internetem. Działa więc tylko samodzielny plik – skrypty, style "
+                "i obrazki w środku pliku, bez niczego wczytywanego z sieci."
             ),
         }
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
@@ -88,6 +100,8 @@ class MaterialForm(forms.ModelForm):
             self.fields["workshop"].initial = self.instance.workshop_key
             if self.instance.kind != MaterialKind.LINK:
                 del self.fields["url"]
+        if not (self.instance.pk and self.instance.can_render_as_page):
+            del self.fields["render_as_page"]
 
     def selected_row(self) -> dict:
         """Wiersz harmonogramu wybrany w formularzu albo – przy „osieroconym” – migawka materiału."""
@@ -150,7 +164,8 @@ class NewMaterialForm(MaterialForm):
             f"Plik, najwyżej {file_mb} MB – {formats.allowed_file_extensions()}. "
             "Format sprawdzamy po treści pliku, nie po rozszerzeniu. Kod i Markdown zapisz w UTF-8 "
             "(CSV, TSV i TXT – także wprost z Excela); uczestnik zobaczy tekst na stronie (Markdown "
-            "złożony, kod jako tekst), HTML i SVG – tylko do pobrania."
+            "złożony, kod jako tekst), HTML i SVG – do pobrania. Plik HTML (np. aplikację od "
+            "prowadzącego) po wgraniu możesz w „Zmień” oznaczyć jako interaktywną stronę."
         )
 
     def clean(self):

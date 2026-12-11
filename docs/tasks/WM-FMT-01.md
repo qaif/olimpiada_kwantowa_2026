@@ -18,7 +18,8 @@ formaty migracji nie wymagają.
 Czego zadanie **nie** robi:
 
 - nie dodaje filmów w innych kontenerach (MOV/MKV nadal z podpowiedzią przepakowania),
-- nie renderuje HTML-a ani SVG jako strony – nigdy (patrz § 3),
+- nie renderuje HTML-a ani SVG jako strony – nigdy (patrz § 3; wyjątek dla HTML-a oznaczonego
+  przez koordynatora dodało później WM-HTML-01),
 - nie dokłada zależności Pythona ani nowego JavaScriptu (patrz § 4).
 
 ## 1. Nowe formaty
@@ -70,6 +71,13 @@ Bez zmian: każdy nowy format to **plik** (`MaterialKind.FILE`) – limit `forma
   i `svg`, które nigdy nie są serwowane jako strona ani obraz (XSS). Oba nagłówki wchodzą do podpisu
   adresu (`ResponseContentType`/`ResponseContentDisposition` – jak dotąd dla PDF), więc widz ich nie
   podmieni.
+- **Wyjątek (WM-HTML-01, 12.2026):** plik `html` oznaczony przez koordynatora „Pokaż jako interaktywną
+  stronę” (`WorkshopMaterial.render_as_page`) uczestnik otwiera jako stronę – ale **nie** spod adresu
+  magazynu, tylko przez widok aplikacji `/warsztaty/materialy/<id>/strona/` z CSP `sandbox` bez
+  `allow-same-origin` (origin nieprzezroczysty: bez ciasteczek, pamięci i żądań z originem serwisu),
+  `default-src 'none'`, `connect-src 'none'` i `frame-ancestors 'self'`. Model zagrożeń, nagłówki
+  i to, że żadna warstwa (middleware, Caddy) nie dokleja drugiej polityki: `docs/tasks/WM-HTML-01.md`.
+  Pobranie takiego pliku zostaje `text/plain` w załączniku; HTML bez oznaczenia i SVG – bez zmian.
 - `X-Content-Type-Options: nosniff` i `Content-Security-Policy: … sandbox` dokłada Caddy każdej
   odpowiedzi magazynu (`deploy/Caddyfile`, blok `{$S3_PUBLIC_ADDRESS}`) – podpisany adres S3 nie
   umie ustawić `nosniff` (S3 przyjmuje tylko `response-content-type`, `-disposition`, `-language`,
