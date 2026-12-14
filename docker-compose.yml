@@ -1220,7 +1220,7 @@ services:
 
   mailpit:
     profiles: [dev]
-    image: axllent/mailpit:v1.33
+    image: axllent/mailpit:v1.34
     logging: *default-logging
     # Wyłącznie na pętli zwrotnej hosta: podgląd poczty deweloperskiej (z linkami aktywacji i resetu
     # hasła) nie ma być widoczny z sieci, w której stoi laptop – tak jak porty z docker-compose.dev.yml.
